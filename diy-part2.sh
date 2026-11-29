@@ -11,9 +11,29 @@
 #
 
 # ==========================================
-# 0. ضمان وجود وتفعيل حزم wpad-basic-wolfssl و EoIP في .config وفي شجرة البناء
+# 0. ضمان وجود وتفعيل حزم wpad-mbedtls و lldpd و luci-app-lldpd في .config وفي شجرة البناء
 # ==========================================
-./scripts/feeds install -a -f wolfssl ustream-ssl wpad-basic-wolfssl 2>/dev/null || true
+if [ ! -d "feeds/luci/applications/luci-app-lldpd" ]; then
+    echo "🔍 جاري جلب luci-app-lldpd من مستودع OpenWrt..."
+    rm -rf /tmp/luci-lldpd-tmp
+    git clone --depth 1 --filter=blob:none --sparse https://git.openwrt.org/project/luci.git /tmp/luci-lldpd-tmp 2>/dev/null || true
+    if [ -d "/tmp/luci-lldpd-tmp" ]; then
+        git -C /tmp/luci-lldpd-tmp sparse-checkout set applications/luci-app-lldpd
+        if [ -d "/tmp/luci-lldpd-tmp/applications/luci-app-lldpd" ]; then
+            cp -rf /tmp/luci-lldpd-tmp/applications/luci-app-lldpd feeds/luci/applications/luci-app-lldpd
+            ./scripts/feeds update -i luci 2>/dev/null || true
+            ./scripts/feeds install -p luci luci-app-lldpd 2>/dev/null || true
+            echo "✅ تم تثبيت حزمة luci-app-lldpd في feeds/luci بنجاح."
+        else
+            echo "⚠️ تعذر استخراج مجلد luci-app-lldpd."
+        fi
+        rm -rf /tmp/luci-lldpd-tmp
+    else
+        echo "⚠️ تعذر الاتصال بمستودع luci لجلب luci-app-lldpd."
+    fi
+fi
+
+./scripts/feeds install -a -f mbedtls ustream-mbedtls wpad-mbedtls lldpd luci-app-lldpd 2>/dev/null || true
 
 if [ -f .config ]; then
     sed -i '/CONFIG_PACKAGE_wpad/d' .config
@@ -21,7 +41,7 @@ if [ -f .config ]; then
     cat << 'EOF' >> .config
 # CONFIG_PACKAGE_wpad-basic is not set
 # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
-# CONFIG_PACKAGE_wpad-mbedtls is not set
+# CONFIG_PACKAGE_wpad-basic-wolfssl is not set
 # CONFIG_PACKAGE_wpad-mini is not set
 # CONFIG_PACKAGE_wpad-mini-mbedtls is not set
 # CONFIG_PACKAGE_wpad-mini-wolfssl is not set
@@ -29,46 +49,32 @@ if [ -f .config ]; then
 # CONFIG_PACKAGE_wpad-mesh-wolfssl is not set
 # CONFIG_PACKAGE_wpad-wolfssl is not set
 # CONFIG_PACKAGE_wpad-openssl is not set
-CONFIG_PACKAGE_libwolfssl=y
-CONFIG_PACKAGE_libustream-wolfssl=y
-CONFIG_PACKAGE_wpad-basic-wolfssl=y
+CONFIG_PACKAGE_libmbedtls=y
+CONFIG_PACKAGE_libustream-mbedtls=y
+CONFIG_PACKAGE_wpad-mbedtls=y
 CONFIG_PACKAGE_hostapd-common=y
+CONFIG_PACKAGE_lldpd=y
+CONFIG_PACKAGE_luci-app-lldpd=y
 EOF
 
-    for EOIP_PKG in eoip luci-app-eoip; do
-        if grep -q "CONFIG_PACKAGE_${EOIP_PKG}" .config || find package feeds -maxdepth 4 -name "*${EOIP_PKG}*" 2>/dev/null | grep -q .; then
-            sed -i "/CONFIG_PACKAGE_${EOIP_PKG}/d" .config
-            sed -i "/# CONFIG_PACKAGE_${EOIP_PKG}/d" .config
-            echo "CONFIG_PACKAGE_${EOIP_PKG}=y" >> .config
-        fi
-    done
-
     make defconfig >/dev/null 2>&1 || true
-    sed -i '/CONFIG_PACKAGE_wpad-basic-wolfssl/d' .config
-    echo "CONFIG_PACKAGE_libwolfssl=y" >> .config
-    echo "CONFIG_PACKAGE_libustream-wolfssl=y" >> .config
-    echo "CONFIG_PACKAGE_wpad-basic-wolfssl=y" >> .config
 
-    echo "✅ تم ضبط وتثبيت wpad-basic-wolfssl و EoIP في .config."
+    sed -i '/CONFIG_PACKAGE_wpad-mbedtls/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d' .config
+    echo "CONFIG_PACKAGE_libmbedtls=y" >> .config
+    echo "CONFIG_PACKAGE_libustream-mbedtls=y" >> .config
+    echo "CONFIG_PACKAGE_wpad-mbedtls=y" >> .config
+    echo "CONFIG_PACKAGE_lldpd=y" >> .config
+    echo "CONFIG_PACKAGE_luci-app-lldpd=y" >> .config
+
+    echo "✅ تم ضبط وتثبيت wpad-mbedtls و lldpd في .config."
 fi
 
 # ==========================================
-# 1. تعيين اسم الجهاز (Hostname) والمنطقة الزمنية
+# 1. تعيين اسم الجهاز (Hostname)
 # ==========================================
 if [ -f package/base-files/files/bin/config_generate ]; then
     sed -i 's/OpenWrt/hosam.AX/g; s/ImmortalWrt/hosam.AX/g' package/base-files/files/bin/config_generate
 fi
-
-mkdir -p package/base-files/files/etc/uci-defaults
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/93-set-hostname
-#!/bin/sh
-uci -q set system.@system[0].hostname='hosam.AX'
-uci -q set system.@system[0].zonename='Asia/Aden'
-uci -q set system.@system[0].timezone='<+03>-3'
-uci commit system
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/93-set-hostname
 
 # ==========================================
 # 2. إعدادات الواي فاي الافتراضية (تفعيل الراديو)
@@ -81,26 +87,31 @@ fi
 # ==========================================
 # 3. إعدادات وضع الـ Access Point والجسر br-lan وتمرير VLAN مثل 110
 # ==========================================
+mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/99-set-ap-mode
 #!/bin/sh
 
+# 1. حذف واجهات الـ WAN
 uci delete network.wan 2>/dev/null || true
 uci delete network.wan6 2>/dev/null || true
 
+# 2. تعطيل DHCP على LAN
 uci set dhcp.lan.ignore=1
 uci set dhcp.lan.dynamicdhcp=0
 
+# 3. تعطيل IPv6
 uci set dhcp.lan.ra=disabled
 uci set dhcp.lan.dhcpv6=disabled
 uci set dhcp.lan.ndp=disabled
 
+# 4. تعيين IP ثابت و DNS (بدون Gateway)
 uci set network.lan.proto='static'
 uci set network.lan.ipaddr='192.168.1.20'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.dns='8.8.8.8 1.1.1.1'
 uci delete network.lan.gateway 2>/dev/null || true
-uci set network.lan.ipv6='0'
 
+# 5. عزل العملاء
 uci set wireless.default_radio0.isolate=1
 uci set wireless.default_radio0.disassoc_low_ack=0
 if uci get wireless.default_radio1 >/dev/null 2>&1; then
@@ -108,6 +119,7 @@ if uci get wireless.default_radio1 >/dev/null 2>&1; then
     uci set wireless.default_radio1.disassoc_low_ack=0
 fi
 
+# 6. تعيين SSID
 uci set wireless.default_radio0.ssid='hossam-WIFI.6@'
 uci set wireless.default_radio0.encryption='none'
 if uci get wireless.default_radio1 >/dev/null 2>&1; then
@@ -115,16 +127,30 @@ if uci get wireless.default_radio1 >/dev/null 2>&1; then
     uci set wireless.default_radio1.encryption='none'
 fi
 
-for dev in $(uci show network 2>/dev/null | grep "=device" | cut -d . -f2 | cut -d = -f1); do
+# 7. ضبط منافذ الجسر br-lan بأمان دون إسقاط المنافذ النشطة في حال عدم تطابق الأسماء
+for dev in $(uci show network 2>/dev/null | grep "=device" | cut -d'.' -f2 | cut -d'=' -f1); do
     if [ "$(uci -q get network.$dev.name)" = "br-lan" ]; then
-        uci -q delete network.$dev.ports
+        existing_ports=$(uci -q get network.$dev.ports)
+        added_any=0
         for p in lan1 lan2 lan3 wan; do
-            uci add_list network.$dev.ports="$p"
+            if [ -d "/sys/class/net/$p" ]; then
+                if [ "$added_any" -eq 0 ]; then
+                    uci -q delete network.$dev.ports
+                    added_any=1
+                fi
+                uci add_list network.$dev.ports="$p"
+            fi
         done
+        if [ "$added_any" -eq 0 ] && [ -z "$existing_ports" ]; then
+            for p in lan1 lan2 lan3 wan; do
+                uci add_list network.$dev.ports="$p"
+            done
+        fi
         uci set network.$dev.ipv6='0'
     fi
 done
 
+# 8. تفعيل وضع promisc على br-lan و eth0 لضمان عدم إسقاط إطارات VLAN في MT7530 DSA
 ip link set dev br-lan promisc on 2>/dev/null || true
 ip link set dev eth0 promisc on 2>/dev/null || true
 
@@ -135,6 +161,7 @@ exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
 
+# ضمان بقاء promisc مفعلاً على br-lan و eth0 عند إقلاع الشبكة
 if [ -f package/base-files/files/etc/rc.local ]; then
     if ! grep -q "promisc on" package/base-files/files/etc/rc.local; then
         sed -i '/exit 0/i ip link set dev br-lan promisc on 2>/dev/null || true
@@ -149,24 +176,15 @@ if [ -f .config ] && ! grep -q "CONFIG_PACKAGE_luci-theme-argon=" .config; then
     echo "CONFIG_PACKAGE_luci-theme-argon=y" >> .config
 fi
 
+mkdir -p package/base-files/files/www/luci-static/argon/background/
 if [ -f "$GITHUB_WORKSPACE/bg.jpg" ]; then
-    BG_UPDATED=0
-    for BG_DIR in         "package/luci-theme-argon/htdocs/luci-static/argon/background"         "feeds/luci/themes/luci-theme-argon/htdocs/luci-static/argon/background"         "package/luci-theme-argon/root/www/luci-static/argon/background"         "feeds/luci/themes/luci-theme-argon/root/www/luci-static/argon/background"
-    do
-        if [ -d "$BG_DIR" ]; then
-            cp -f "$GITHUB_WORKSPACE/bg.jpg" "$BG_DIR/bg.jpg"
-            BG_UPDATED=1
-        fi
-    done
-    if [ "$BG_UPDATED" -eq 0 ]; then
-        mkdir -p package/base-files/files/www/luci-static/argon/background/
-        cp -f "$GITHUB_WORKSPACE/bg.jpg" package/base-files/files/www/luci-static/argon/background/bg.jpg
-    fi
+    cp "$GITHUB_WORKSPACE/bg.jpg" package/base-files/files/www/luci-static/argon/background/bg.jpg
     echo "✅ تم نسخ خلفية الثيم بنجاح."
 else
     echo "⚠️ تحذير: لم يتم العثور على ملف bg.jpg."
 fi
 
+# جعل الثيم الافتراضي هو Argon حصرياً
 sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
 sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/modules/luci-base/Makefile 2>/dev/null || true
 
@@ -185,32 +203,32 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/98-argon-theme
 
 # ==========================================
-# 5. تعديل wireless.js (dBm من 20 إلى 38 + Current power + 160 MHz)
+# 5. تعديل wireless.js (dBm حتى 38 + Current power + 160 MHz)
 # ==========================================
 WIRELESS_JS=$(find feeds/luci package -name "wireless.js" -path "*network*" 2>/dev/null | head -n 1)
 
 if [ -n "$WIRELESS_JS" ] && [ -f "$WIRELESS_JS" ]; then
     echo "تم العثور على wireless.js في: $WIRELESS_JS"
-    sed -i 's/\r//g' "$WIRELESS_JS"
+    sed -i "s/
+//g" "$WIRELESS_JS"
+
+    # إعادة أي حدود 40 سابقة إلى 38
+    sed -i "s/i<=40/i<=38/g; s/i <= 40/i <= 38/g" "$WIRELESS_JS"
 
     if grep -q "for (var i = 0; i < pwrlist.length; i++)" "$WIRELESS_JS"; then
-        sed -i 's|for (var i = 0; i < pwrlist.length; i++)|for (var i = 20; i <= 38; i++) { pwrlist.push({dbm: i, mw: Math.round(Math.pow(10, (i-30)/10) * 1000)}); }; pwrlist = pwrlist.filter((v,i,a)=>a.findIndex(t=>(t.dbm===v.dbm))===i); for (var i = 0; i < pwrlist.length; i++)|g' "$WIRELESS_JS"
-        echo "✅ تمت إضافة قيم dBm (من 20 إلى 38) بنجاح."
+        sed -i "s|for (var i = 0; i < pwrlist.length; i++)|for (var i = 27; i <= 38; i++) { pwrlist.push({dbm: i, mw: Math.round(Math.pow(10, (i-30)/10) * 1000)}); }; pwrlist = pwrlist.filter((v,i,a)=>a.findIndex(t=>(t.dbm===v.dbm))===i); for (var i = 0; i < pwrlist.length; i++)|g" "$WIRELESS_JS"
+        echo "✅ تمت إضافة قيم dBm (حتى 38) بنجاح."
     fi
 
-    sed -i 's/i<=40/i<=38/g; s/i <= 40/i <= 38/g' "$WIRELESS_JS"
-
-    awk '
-    {
-        gsub(/this\.powerval=this\.wifiNetwork\?this\.wifiNetwork\.getTXPower\(\):null/, "this.powerval=(this.wifiNetwork?(uci.get(\"wireless\",this.wifiNetwork.getWifiDeviceName(),\"txpower\")||this.wifiNetwork.getTXPower()):null)");
-        gsub(/this\.powerval = this\.wifiNetwork \? this\.wifiNetwork\.getTXPower\(\) : null/, "this.powerval = (this.wifiNetwork ? (uci.get(\"wireless\", this.wifiNetwork.getWifiDeviceName(), \"txpower\") || this.wifiNetwork.getTXPower()) : null)");
-        gsub(/radioNet\.getTXPower\(\)/, "(uci.get(\"wireless\", radioNet.getWifiDeviceName(), \"txpower\") || \"36\")");
+    awk '{
+        gsub(/this\.powerval=this\.wifiNetwork\?this\.wifiNetwork\.getTXPower\(\):null/, "this.powerval=(this.wifiNetwork?(uci.get("wireless",this.wifiNetwork.getWifiDeviceName(),"txpower")||this.wifiNetwork.getTXPower()):null)");
+        gsub(/this\.powerval = this\.wifiNetwork \? this\.wifiNetwork\.getTXPower\(\) : null/, "this.powerval = (this.wifiNetwork ? (uci.get("wireless", this.wifiNetwork.getWifiDeviceName(), "txpower") || this.wifiNetwork.getTXPower()) : null)");
+        gsub(/radioNet\.getTXPower\(\)/, "(uci.get("wireless", radioNet.getWifiDeviceName(), "txpower") || "36")");
         print
-    }
-    ' "$WIRELESS_JS" > "$WIRELESS_JS.tmp" && mv "$WIRELESS_JS.tmp" "$WIRELESS_JS"
+    }' "$WIRELESS_JS" > "$WIRELESS_JS.tmp" && mv "$WIRELESS_JS.tmp" "$WIRELESS_JS"
 
-    sed -i 's/htmodelist\.VHT160/true/g; s/htmodelist\.HE160/true/g' "$WIRELESS_JS"
-    echo "✅ تم تعديل wireless.js وتحديث Current power بنجاح."
+    sed -i "s/htmodelist\.VHT160/true/g; s/htmodelist\.HE160/true/g" "$WIRELESS_JS"
+    echo "✅ تم تعديل wireless.js بنجاح."
 else
     echo "⚠️ لم يتم العثور على wireless.js."
 fi
@@ -249,7 +267,9 @@ if [ -f "$MENU_SYS_JSON" ]; then
     { print }
     ' "$MENU_SYS_JSON" > "$MENU_SYS_JSON.tmp" && mv "$MENU_SYS_JSON.tmp" "$MENU_SYS_JSON"
 
-    sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_SYS_JSON" 2>/dev/null || true
+    sed -i ':a;N;$!ba;s/,\s*
+\s*}/
+}/g' "$MENU_SYS_JSON" 2>/dev/null || true
     echo "✅ تم حذف تبويبات SSH و SSH-Keys و HTTP(S) Access من قائمة LuCI بنجاح."
 fi
 
@@ -300,15 +320,16 @@ fi
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/99-fix-wifi-power
 #!/bin/sh
-uci -q batch << 'EOB'
+uci -q batch << EOB
 set wireless.@wifi-device[0].disabled=0
 set wireless.@wifi-device[1].disabled=0
 set wireless.@wifi-device[0].country='PA'
 set wireless.@wifi-device[1].country='PA'
-set wireless.@wifi-device[0].txpower=36
-set wireless.@wifi-device[1].txpower=36
+set wireless.@wifi-device[0].txpower='36'
+set wireless.@wifi-device[1].txpower='36'
 commit wireless
 EOB
+wifi reload
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-fix-wifi-power
@@ -618,187 +639,102 @@ EOF
 fi
 
 # ==========================================
-# 11. تخصيص الفوتر (Footer) لثيم Argon (footer.htm و footer_login.htm)
+# 11. تخصيص الفوتر (Footer) لثيم Argon ومنع تراكبه مع أزرار Save / Apply
 # ==========================================
-for FOOTER_FILE in     "package/base-files/files/usr/lib/lua/luci/view/themes/argon/footer.htm"     "package/luci-theme-argon/luasrc/view/themes/argon/footer.htm"     "feeds/luci/themes/luci-theme-argon/luasrc/view/themes/argon/footer.htm"
-do
-    if [ -f "$FOOTER_FILE" ]; then
-        {
-            head -n 20 "$FOOTER_FILE"
-            cat << 'EOF'
-<footer class="mobile-hide" style="position: fixed; bottom: 8px; right: 16px; left: auto; z-index: 10;">
-	<div>
-		<a href="https://wa.me/+967770528863" style="color: #5e72e4; font-weight: 500;">Powered by Ahosam-WIFI | للتواصل : 770528863</a>
-		<ul class="breadcrumb pull-right" id="modemenu" style="display:none"></ul>
+for FOOTER_FILE in $(find feeds package -path "*argon*" \( -name "footer.htm" -o -name "footer.ut" -o -name "footer_login.ut" \) 2>/dev/null); do
+    case "$(basename "$FOOTER_FILE")" in
+        footer_login.ut)
+            cat << 'EOF' > "$FOOTER_FILE"
+<footer class="login-footer">
+        <div class="container">
+                <div class="row">
+                        <div class="col-lg-12 text-center">
+                                <span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
+                        </div>
+                </div>
+        </div>
+</footer>
+{% include('themes/' + theme + '/page_scripts', { is_login: true }) %}
+</body>
+</html>
+EOF
+            ;;
+        footer.ut)
+            cat << 'EOF' > "$FOOTER_FILE"
+</div>
+<footer class="mobile-hide" style="position: static !important; clear: both !important; text-wrap: auto; margin-top: 24px; padding-bottom: 12px; z-index: 1 !important;">
+	<div class="footer-content" style="display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: end;">
+		<span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
 	</div>
 </footer>
-EOF
-            tail -n +29 "$FOOTER_FILE"
-        } > "${FOOTER_FILE}.tmp" && mv "${FOOTER_FILE}.tmp" "$FOOTER_FILE"
-        echo "✅ تم تخصيص $FOOTER_FILE بنجاح."
-    fi
-done
-
-for FOOTER_LOGIN_FILE in     "package/base-files/files/usr/lib/lua/luci/view/themes/argon/footer_login.htm"     "package/luci-theme-argon/luasrc/view/themes/argon/footer_login.htm"     "feeds/luci/themes/luci-theme-argon/luasrc/view/themes/argon/footer_login.htm"
-do
-    if [ -f "$FOOTER_LOGIN_FILE" ]; then
-        {
-            head -n 20 "$FOOTER_LOGIN_FILE"
-            cat << 'EOF'
-<footer class="mobile-hide">
-	<div>
-		<a href="https://wa.me/+967770528863" style="color: #5e72e4; font-weight: 500;">Powered by Ahosam-WIFI | للتواصل : 770528863</a>
-		<ul class="breadcrumb pull-right" id="modemenu" style="display:none"></ul>
-	</div>
-</footer>
-EOF
-            tail -n +29 "$FOOTER_LOGIN_FILE"
-        } > "${FOOTER_LOGIN_FILE}.tmp" && mv "${FOOTER_LOGIN_FILE}.tmp" "$FOOTER_LOGIN_FILE"
-        echo "✅ تم تخصيص $FOOTER_LOGIN_FILE بنجاح."
-    fi
-done
-
-# ==========================================
-# 11b. إصلاح فتح وإغلاق القائمة الجانبية في الجوال + منع تراكب الفوتر مع أزرار الحفظ
-# ==========================================
-for ARGON_CSS in     "package/base-files/files/www/luci-static/argon/css/cascade.css"     "package/luci-theme-argon/htdocs/luci-static/argon/css/cascade.css"     "feeds/luci/themes/luci-theme-argon/htdocs/luci-static/argon/css/cascade.css"     "package/luci-theme-argon/root/www/luci-static/argon/css/cascade.css"     "feeds/luci/themes/luci-theme-argon/root/www/luci-static/argon/css/cascade.css"
-do
-    if [ -f "$ARGON_CSS" ]; then
-        if ! grep -q "mobile-menu-open" "$ARGON_CSS"; then
-            cat << 'EOF' >> "$ARGON_CSS"
-@media screen and (max-width:768px){
-  .main-left.mobile-menu-open{width:15rem!important;display:block!important;position:fixed!important;top:0!important;bottom:0!important;left:0!important;z-index:10001!important;overflow-y:auto!important}
-  .mobile-menu-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10000}
-  .mobile-menu-backdrop.active{display:block!important}
-}
-EOF
-            echo "✅ تم إضافة CSS القائمة الجانبية للجوال إلى $ARGON_CSS"
-        fi
-    fi
-done
-
-for ARGON_FOOTER in     "package/base-files/files/usr/lib/lua/luci/view/themes/argon/footer.htm"     "package/luci-theme-argon/luasrc/view/themes/argon/footer.htm"     "feeds/luci/themes/luci-theme-argon/luasrc/view/themes/argon/footer.htm"
-do
-    if [ -f "$ARGON_FOOTER" ] && ! grep -q "mobile-menu-backdrop" "$ARGON_FOOTER"; then
-        cat << 'EOF' >> "$ARGON_FOOTER"
-<script>
-(function() {
-	if (window.innerWidth > 768) return;
-	function getSidebar() {
-		return document.getElementById('mainmenu') || document.querySelector('.main-left');
-	}
-	function ensureBackdrop() {
-		var bd = document.getElementById('mobile-menu-backdrop');
-		if (!bd) {
-			bd = document.createElement('div');
-			bd.id = 'mobile-menu-backdrop';
-			bd.className = 'mobile-menu-backdrop';
-			document.body.appendChild(bd);
-			bd.addEventListener('click', function(e) {
-				e.preventDefault();
-				e.stopPropagation();
-				setMenuState(false);
-			});
-		}
-		return bd;
-	}
-	function setMenuState(open) {
-		var sb = getSidebar();
-		if (!sb) return;
-		var bd = ensureBackdrop();
-		if (open) {
-			sb.classList.add('mobile-menu-open');
-			bd.classList.add('active');
-		} else {
-			sb.classList.remove('mobile-menu-open');
-			bd.classList.remove('active');
-		}
-	}
-	document.addEventListener('click', function(e) {
-		if (window.innerWidth > 768) return;
-		var sb = getSidebar();
-		if (!sb) return;
-		var btn = e.target && e.target.closest ? e.target.closest('a.showSide') : null;
-		if (btn) {
-			e.preventDefault();
-			e.stopPropagation();
-			setMenuState(!sb.classList.contains('mobile-menu-open'));
-			return;
-		}
-		if (sb.classList.contains('mobile-menu-open') && !sb.contains(e.target)) {
-			setMenuState(false);
-		}
-	}, true);
-})();
-</script>
-EOF
-        echo "✅ تم إضافة JS القائمة الجانبية للجوال إلى $ARGON_FOOTER"
-    fi
-
-    if [ -f "$ARGON_FOOTER" ] && ! grep -q "margin-bottom: 75px !important" "$ARGON_FOOTER"; then
-        cat << 'EOF' >> "$ARGON_FOOTER"
 <style>
 .cbi-page-actions {
 	position: relative !important;
-	z-index: 9999 !important;
-	margin-bottom: 75px !important;
+	z-index: 50 !important;
+	margin-bottom: 24px !important;
 }
-footer, .footer, #footer, .argon-footer, .hosam-custom-footer {
-	position: relative !important;
-	z-index: 5 !important;
+footer, .footer, #footer, .argon-footer {
+	position: static !important;
+	z-index: 1 !important;
 	clear: both !important;
 }
 </style>
+</main>
+</div>
+</div>
+</body>
+</html>
 EOF
-        echo "✅ تم إضافة أنماط منع تراكب الفوتر مع أزرار الحفظ إلى $ARGON_FOOTER"
-    fi
+            ;;
+        footer.htm)
+            cat << 'EOF' > "$FOOTER_FILE"
+<%#
+ Argon theme footer
+-%>
+</div>
+<footer class="mobile-hide" style="position: static !important; clear: both !important; text-wrap: auto; margin-top: 24px; padding-bottom: 12px; z-index: 1 !important;">
+	<div class="footer-content" style="display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: end;">
+		<span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
+	</div>
+</footer>
+<style>
+.cbi-page-actions {
+	position: relative !important;
+	z-index: 50 !important;
+	margin-bottom: 24px !important;
+}
+footer, .footer, #footer, .argon-footer {
+	position: static !important;
+	z-index: 1 !important;
+	clear: both !important;
+}
+</style>
+</main>
+</div>
+</div>
+</body>
+</html>
+EOF
+            ;;
+    esac
+    echo "✅ تم تخصيص الفوتر في: $FOOTER_FILE"
 done
 
 # ==========================================
-# 11c. استدعاء menu.js عبر L.require('menu') في header.htm لضمان بناء القوائم تلقائياً
-# ==========================================
-for ARGON_HEADER in     "package/base-files/files/usr/lib/lua/luci/view/themes/argon/header.htm"     "package/luci-theme-argon/luasrc/view/themes/argon/header.htm"     "feeds/luci/themes/luci-theme-argon/luasrc/view/themes/argon/header.htm"
-do
-    if [ -f "$ARGON_HEADER" ] && ! grep -q "L.require('menu')" "$ARGON_HEADER"; then
-        awk '
-        {
-            print $0
-            if (index($0, "luci.js") > 0 && !done) {
-                print "<script>(function(){function initMenu(){if(window.L&&typeof L.require===\"function\"){L.require(\x27menu\x27).then(function(Menu){try{new Menu();}catch(e){}});}else{setTimeout(initMenu,50);}}if(document.readyState===\"loading\"){document.addEventListener(\"DOMContentLoaded\",initMenu);}else{initMenu();}})();</script>"
-                done=1
-            }
-        }
-        ' "$ARGON_HEADER" > "${ARGON_HEADER}.tmp" && mv "${ARGON_HEADER}.tmp" "$ARGON_HEADER"
-        echo "✅ تم إضافة استدعاء L.require('menu') إلى $ARGON_HEADER"
-    fi
-done
-
-# ==========================================
-# 12. التحقق النهائي من وجود wpad-basic-wolfssl في .config
-# ==========================================
-if [ -f .config ]; then
-    grep -q "^CONFIG_PACKAGE_libwolfssl=y" .config || echo "CONFIG_PACKAGE_libwolfssl=y" >> .config
-    grep -q "^CONFIG_PACKAGE_libustream-wolfssl=y" .config || echo "CONFIG_PACKAGE_libustream-wolfssl=y" >> .config
-    grep -q "^CONFIG_PACKAGE_wpad-basic-wolfssl=y" .config || echo "CONFIG_PACKAGE_wpad-basic-wolfssl=y" >> .config
-    echo "حالة حزم wpad و wolfssl في .config:"
-    grep -E "CONFIG_PACKAGE_(wpad|libwolfssl|libustream-wolfssl)" .config || true
-fi
-
-# ==========================================
-# 13. ضبط مستودعات opkg على HTTP لتفادي أخطاء شهادة TLS
+# 12. ضبط مستودعات opkg على 22.03.7 و HTTP لتفادي أخطاء الروابط القديمة و TLS
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 #!/bin/sh
 if [ -f /etc/opkg/distfeeds.conf ]; then
-    sed -i 's|https://|http://|g' /etc/opkg/distfeeds.conf
+    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/22.03.7/|g' /etc/opkg/distfeeds.conf
 fi
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 
 # ==========================================
-# 14. إخفاء تبويب Argon Config وتبويب Software من قائمة LuCI نهائياً
+# 13. إخفاء تبويب Argon Config وتبويب Software من قائمة LuCI نهائياً
 # ==========================================
 for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*.json" 2>/dev/null); do
     case "$(basename "$MENU_FILE")" in
@@ -823,18 +759,42 @@ for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*
         { print }
         ' "$MENU_FILE" > "$MENU_FILE.tmp" && mv "$MENU_FILE.tmp" "$MENU_FILE"
 
-        sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_FILE" 2>/dev/null || true
+        sed -i ':a;N;$!ba;s/,\s*
+\s*}/
+}/g' "$MENU_FILE" 2>/dev/null || true
         echo "✅ تم إخفاء العناصر المستهدفة من: $MENU_FILE"
     fi
 done
 
 # ==========================================
-# 15. دمج إضافة quicksetup_backup.tar.gz داخل الفيرموير
+# 14. دمج إضافة quicksetup_backup.tar.gz داخل الفيرموير مع إصلاح صلاحيات ACL و quicksetup-apply
 # ==========================================
 mkdir -p package/base-files/files
 if [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
     tar -xzf "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" -C package/base-files/files/
     chmod +x package/base-files/files/etc/init.d/wizard 2>/dev/null || true
+    chmod +x package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
+    sed -i 's/
+//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
+
+    ACL_FILE="package/base-files/files/usr/share/rpcd/acl.d/luci-app-quicksetup.json"
+    if [ -f "$ACL_FILE" ]; then
+        python3 - "$ACL_FILE" << 'PYEOF'
+import sys, json
+p = sys.argv[1]
+with open(p, "r", encoding="utf-8", errors="ignore") as f:
+    raw = f.read().strip()
+while raw.endswith("}}"):
+    try:
+        json.loads(raw)
+        break
+    except Exception:
+        raw = raw[:-1].rstrip()
+with open(p, "w", encoding="utf-8") as f:
+    f.write(raw + "
+")
+PYEOF
+    fi
 
     mkdir -p package/base-files/files/etc/uci-defaults
     cat << 'EOF' > package/base-files/files/etc/uci-defaults/95-enable-quicksetup
@@ -843,40 +803,35 @@ if [ -x /etc/init.d/wizard ]; then
     /etc/init.d/wizard enable 2>/dev/null || true
     /etc/init.d/wizard start 2>/dev/null || true
 fi
+[ -f /usr/sbin/quicksetup-apply ] && chmod +x /usr/sbin/quicksetup-apply 2>/dev/null || true
 rm -rf /tmp/luci-indexcache /tmp/luci-modulecache
 exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/95-enable-quicksetup
-    echo "✅ تم دمج إضافة quicksetup وتفعيل خدمة wizard بنجاح."
+    echo "✅ تم دمج إضافة quicksetup وإصلاح صلاحياتها بنجاح."
 else
     echo "⚠️ تحذير: لم يتم العثور على ملف quicksetup_backup.tar.gz في المستودع."
 fi
 
 # ==========================================
-# 16. استبدال صورة argon.svg داخل حزمة luci-theme-argon (بدون تعارض مع base-files)
+# 15. استبدال صورة argon.svg في صفحة الدخول لثيم Argon
 # ==========================================
-rm -f package/base-files/files/www/luci-static/argon/img/argon.svg 2>/dev/null || true
 ARGON_SVG_SRC="$GITHUB_WORKSPACE/argon.svg"
 if [ -f "$ARGON_SVG_SRC" ]; then
-    UPDATED_SVG=0
-    for SVG_TARGET in         "package/luci-theme-argon/htdocs/luci-static/argon/img/argon.svg"         "feeds/luci/themes/luci-theme-argon/htdocs/luci-static/argon/img/argon.svg"         "package/luci-theme-argon/root/www/luci-static/argon/img/argon.svg"         "feeds/luci/themes/luci-theme-argon/root/www/luci-static/argon/img/argon.svg"
-    do
-        if [ -f "$SVG_TARGET" ]; then
-            cp -f "$ARGON_SVG_SRC" "$SVG_TARGET"
-            echo "✅ تم تحديث: $SVG_TARGET"
-            UPDATED_SVG=1
-        fi
-    done
+    mkdir -p package/base-files/files/www/luci-static/argon/img
+    cp -f "$ARGON_SVG_SRC" package/base-files/files/www/luci-static/argon/img/argon.svg
+    echo "✅ تم نسخ argon.svg إلى package/base-files/files/www/luci-static/argon/img/argon.svg"
 
-    if [ "$UPDATED_SVG" -eq 0 ]; then
-        echo "⚠️ لم يُعثر على ملف argon.svg داخل شجرة luci-theme-argon."
-    fi
+    for SVG_TARGET in $(find feeds package -name "argon.svg" 2>/dev/null); do
+        cp -f "$ARGON_SVG_SRC" "$SVG_TARGET"
+        echo "✅ تم تحديث: $SVG_TARGET"
+    done
 else
     echo "⚠️ تحذير: لم يتم العثور على ملف argon.svg في $GITHUB_WORKSPACE."
 fi
 
 # ==========================================
-# 17. تسلسل إضاءة LEDs عند الإقلاع والاستقرار وضبط المؤشرات + DTS
+# 16. تسلسل إضاءة LEDs عند الإقلاع والاستقرار وضبط المؤشرات + DTS
 # ==========================================
 echo "🔍 البحث عن ملفات DTS الخاصة باللمبات والجهاز..."
 DTS_TARGET="target/linux/ramips/dts/mt7621_xiaomi_mi-router-cr660x.dtsi"
@@ -884,7 +839,8 @@ DTS_FILES=$(grep -rnE "yellow:sys|yellow:net|blue:sys|blue:net" target/linux/ram
 if [ -f "$DTS_TARGET" ]; then
     DTS_FILES="$DTS_TARGET $DTS_FILES"
 fi
-DTS_FILES=$(printf "%s\n" $DTS_FILES | awk '!seen[$0]++')
+DTS_FILES=$(printf "%s
+" $DTS_FILES | awk '!seen[$0]++')
 
 for dts in $DTS_FILES; do
     if [ -f "$dts" ]; then
@@ -905,16 +861,22 @@ def patch_single_led(match):
         if re.search(r'default-state\s*=', body):
             body = re.sub(r'default-state\s*=\s*"[^"]*"\s*;', 'default-state = "on";', body)
         else:
-            body = body.rstrip() + '\n\t\t\tdefault-state = "on";\n\t\t'
+            body = body.rstrip() + '
+			default-state = "on";
+		'
     elif re.search(r'label\s*=\s*"blue:(sys|net)"', body):
         if re.search(r'default-state\s*=', body):
             body = re.sub(r'default-state\s*=\s*"[^"]*"\s*;', 'default-state = "off";', body)
         else:
-            body = body.rstrip() + '\n\t\t\tdefault-state = "off";\n\t\t'
+            body = body.rstrip() + '
+			default-state = "off";
+		'
 
     return f"{prefix}{body}{suffix}"
 
-pattern = re.compile(r'(\n\t+[a-zA-Z0-9_-]+\s*\{)(.*?)(\n\t+\};)', re.DOTALL)
+pattern = re.compile(r'(
+	+[a-zA-Z0-9_-]+\s*\{)(.*?)(
+	+\};)', re.DOTALL)
 new_content = pattern.sub(patch_single_led, content)
 
 if new_content != content:
@@ -971,7 +933,8 @@ set_wan_blue_link_only() {
     echo 0 > "/sys/class/leds/$LED_B2/brightness" 2>/dev/null || true
 
     if [ -f "/sys/class/leds/$LED_B2/trigger" ]; then
-        WAN_TRIG=$(tr ' ' '\n' < "/sys/class/leds/$LED_B2/trigger" | tr -d '[]' | grep -E 'mt7530.*:04:link|mt7530.*:00:link|mt7530.*:link' | head -n 1)
+        WAN_TRIG=$(tr ' ' '
+' < "/sys/class/leds/$LED_B2/trigger" | tr -d '[]' | grep -E 'mt7530.*:04:link|mt7530.*:00:link|mt7530.*:link' | head -n 1)
         if [ -n "$WAN_TRIG" ]; then
             echo "$WAN_TRIG" > "/sys/class/leds/$LED_B2/trigger" 2>/dev/null || true
             return 0
@@ -986,18 +949,20 @@ set_wan_blue_link_only() {
     VY2=$(max_val "$LED_Y2")
     VB1=$(max_val "$LED_B1")
 
-    # 1) تصفير الأزرق وتثبيت اللمبتين البرتقاليتين معاً لمدة 3 ثوانٍ
+    # 1) تشغيل اللمبتين البرتقاليتين معاً لمدة ثانيتين فقط
     set_led "$LED_B1" "none" 0
     set_led "$LED_B2" "none" 0
     set_led "$LED_Y1" "none" "$VY1"
     set_led "$LED_Y2" "none" "$VY2"
-    sleep 3
+    sleep 2
 
-    # 2) إطفاء لمبة WAN البرتقالية (yellow:net) وبقاء اللمبة الأساسية (yellow:sys) تومض كالوكالة
+    # 2) إطفاء لمبة WAN البرتقالية (yellow:net) فوراً وتثبيتها مطفأة، مع إبقاء اللمبة الأساسية (yellow:sys) تومض
     set_led "$LED_Y2" "none" 0
     set_led "$LED_Y1" "none" 0
+
     i=0
-    while [ $i -lt 6 ]; do
+    while [ $i -lt 10 ]; do
+        set_led "$LED_Y2" "none" 0
         echo "$VY1" > "/sys/class/leds/$LED_Y1/brightness" 2>/dev/null || true
         wait_step
         echo 0 > "/sys/class/leds/$LED_Y1/brightness" 2>/dev/null || true
@@ -1005,7 +970,7 @@ set_wan_blue_link_only() {
         i=$((i + 1))
     done
 
-    # 3) الاستقرار: إطفاء البرتقالي نهائياً، لمبة واحدة زرقاء ثابتة (blue:sys)، ولمبة WAN زرقاء (blue:net) تعمل فقط عند توصيل سلك WAN
+    # 3) الاستقرار: إطفاء البرتقالي نهائياً، وتشغيل الأزرق الثابت لللمبة الأساسية (blue:sys)
     set_led "$LED_Y1" "none" 0
     set_led "$LED_Y2" "none" 0
 
@@ -1016,7 +981,7 @@ set_wan_blue_link_only() {
 
     set_wan_blue_link_only
 
-    sleep 4
+    sleep 3
     set_led "$LED_Y1" "none" 0
     set_led "$LED_Y2" "none" 0
     set_led "$LED_B1" "default-on" "$VB1"
@@ -1042,147 +1007,3 @@ if [ -f package/base-files/files/etc/rc.local ]; then
     fi
 fi
 echo "✅ تم إعداد تسلسل LEDs وتعديل ملفات DTS بنجاح."
-
-# ==========================================
-# 18. جلب حزمة luci-app-lldpd وتثبيتها + تنظيف إعدادات lldpd
-# ==========================================
-if [ ! -d "feeds/luci/applications/luci-app-lldpd" ]; then
-    echo "🔍 جاري جلب luci-app-lldpd من مستودع OpenWrt..."
-    rm -rf /tmp/luci-lldpd-tmp
-    git clone --depth 1 --filter=blob:none --sparse https://git.openwrt.org/project/luci.git /tmp/luci-lldpd-tmp 2>/dev/null || true
-    if [ -d "/tmp/luci-lldpd-tmp" ]; then
-        git -C /tmp/luci-lldpd-tmp sparse-checkout set applications/luci-app-lldpd
-        if [ -d "/tmp/luci-lldpd-tmp/applications/luci-app-lldpd" ]; then
-            cp -rf /tmp/luci-lldpd-tmp/applications/luci-app-lldpd feeds/luci/applications/luci-app-lldpd
-            ./scripts/feeds update -i luci 2>/dev/null || true
-            ./scripts/feeds install -p luci luci-app-lldpd 2>/dev/null || true
-            echo "✅ تم تثبيت حزمة luci-app-lldpd في feeds/luci بنجاح."
-        else
-            echo "⚠️ تعذر استخراج مجلد luci-app-lldpd."
-        fi
-        rm -rf /tmp/luci-lldpd-tmp
-    else
-        echo "⚠️ تعذر الاتصال بمستودع luci لجلب luci-app-lldpd."
-    fi
-fi
-
-if [ -f .config ]; then
-    grep -q "^CONFIG_PACKAGE_lldpd=" .config || echo "CONFIG_PACKAGE_lldpd=y" >> .config
-    grep -q "^CONFIG_PACKAGE_luci-app-lldpd=" .config || echo "CONFIG_PACKAGE_luci-app-lldpd=y" >> .config
-fi
-
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-promax-lldpd-clean
-#!/bin/sh
-if [ -f /etc/config/lldpd ]; then
-    uci -q delete lldpd.config.interface
-    uci -q delete lldpd.config.lldp_location
-    uci commit lldpd
-fi
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/94-promax-lldpd-clean
-
-# ==========================================
-# 19. تعطيل NTP client وحذف NTP server candidates
-# ==========================================
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-promax-ntp-clean
-#!/bin/sh
-uci -q set system.ntp.enabled='0'
-uci -q delete system.ntp.server
-uci commit system
-/etc/init.d/sysntpd reload 2>/dev/null || true
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/94-promax-ntp-clean
-
-# ==========================================
-# 20. جعل زر WPS يقوم بعمل فورمات بعد 15 ثانية وتعطيل زر Reset الخلفي
-# ==========================================
-rm -f package/base-files/files/etc/rc.button/wps       package/base-files/files/etc/rc.button/mesh       files/etc/rc.button/wps       files/etc/rc.button/mesh
-
-mkdir -p package/base-files/files/usr/bin          package/base-files/files/etc/uci-defaults          package/base-files/files/etc/rc.button          files/etc/rc.button
-
-cat << 'EOF' > package/base-files/files/usr/bin/promax-wps-reset.sh
-#!/bin/sh
-
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
-. /lib/functions.sh
-
-SEEN_NUM=$(printf '%s' "${SEEN:-0}" | tr -cd '0-9')
-[ -z "$SEEN_NUM" ] && SEEN_NUM=0
-
-LOCK_FILE="/tmp/promax_wps_reset.lock"
-
-if [ "$SEEN_NUM" -ge 15 ]; then
-    if [ ! -f "$LOCK_FILE" ]; then
-        : > "$LOCK_FILE"
-        echo "FACTORY RESET via front button (${BUTTON:-wps}) after ${SEEN_NUM}s (action=${ACTION:-})" > /dev/console 2>/dev/null || true
-        /sbin/jffs2reset -y && /sbin/reboot -f &
-    fi
-fi
-
-return 0
-EOF
-chmod +x package/base-files/files/usr/bin/promax-wps-reset.sh
-
-cat << 'EOF' > package/base-files/files/etc/rc.button/wps
-#!/bin/sh
-exec /usr/bin/promax-wps-reset.sh
-EOF
-chmod +x package/base-files/files/etc/rc.button/wps
-cp -f package/base-files/files/etc/rc.button/wps files/etc/rc.button/wps
-chmod +x files/etc/rc.button/wps
-
-cat << 'EOF' > package/base-files/files/etc/rc.button/reset
-#!/bin/sh
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
-. /lib/functions.sh
-return 0
-EOF
-chmod +x package/base-files/files/etc/rc.button/reset
-cp -f package/base-files/files/etc/rc.button/reset files/etc/rc.button/reset
-chmod +x files/etc/rc.button/reset
-
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/99-promax-buttons
-#!/bin/sh
-mkdir -p /usr/bin /etc/rc.button
-
-cat << 'SCR' > /usr/bin/promax-wps-reset.sh
-#!/bin/sh
-
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
-. /lib/functions.sh
-
-SEEN_NUM=$(printf '%s' "${SEEN:-0}" | tr -cd '0-9')
-[ -z "$SEEN_NUM" ] && SEEN_NUM=0
-
-LOCK_FILE="/tmp/promax_wps_reset.lock"
-
-if [ "$SEEN_NUM" -ge 15 ]; then
-    if [ ! -f "$LOCK_FILE" ]; then
-        : > "$LOCK_FILE"
-        echo "FACTORY RESET via front button (${BUTTON:-wps}) after ${SEEN_NUM}s (action=${ACTION:-})" > /dev/console 2>/dev/null || true
-        /sbin/jffs2reset -y && /sbin/reboot -f &
-    fi
-fi
-
-return 0
-SCR
-chmod +x /usr/bin/promax-wps-reset.sh
-
-cat << 'BTN' > /etc/rc.button/wps
-#!/bin/sh
-exec /usr/bin/promax-wps-reset.sh
-BTN
-chmod +x /etc/rc.button/wps
-
-cat << 'RST' > /etc/rc.button/reset
-#!/bin/sh
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
-. /lib/functions.sh
-return 0
-RST
-chmod +x /etc/rc.button/reset
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/99-promax-buttons
