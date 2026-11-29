@@ -11,8 +11,10 @@
 #
 
 # ==========================================
-# 0. ضمان وجود وتفعيل حزم wpad-basic-wolfssl و EoIP في .config بدون تعارض
+# 0. ضمان وجود وتفعيل حزم wpad-basic-wolfssl و EoIP في .config وفي شجرة البناء
 # ==========================================
+./scripts/feeds install -a -f wolfssl ustream-ssl wpad-basic-wolfssl 2>/dev/null || true
+
 if [ -f .config ]; then
     sed -i '/CONFIG_PACKAGE_wpad/d' .config
     sed -i '/# CONFIG_PACKAGE_wpad/d' .config
@@ -27,7 +29,10 @@ if [ -f .config ]; then
 # CONFIG_PACKAGE_wpad-mesh-wolfssl is not set
 # CONFIG_PACKAGE_wpad-wolfssl is not set
 # CONFIG_PACKAGE_wpad-openssl is not set
+CONFIG_PACKAGE_libwolfssl=y
+CONFIG_PACKAGE_libustream-wolfssl=y
 CONFIG_PACKAGE_wpad-basic-wolfssl=y
+CONFIG_PACKAGE_hostapd-common=y
 EOF
 
     for EOIP_PKG in eoip luci-app-eoip; do
@@ -38,7 +43,13 @@ EOF
         fi
     done
 
-    echo "✅ تم ضبط wpad-basic-wolfssl و EoIP في .config."
+    make defconfig >/dev/null 2>&1 || true
+    sed -i '/CONFIG_PACKAGE_wpad-basic-wolfssl/d' .config
+    echo "CONFIG_PACKAGE_libwolfssl=y" >> .config
+    echo "CONFIG_PACKAGE_libustream-wolfssl=y" >> .config
+    echo "CONFIG_PACKAGE_wpad-basic-wolfssl=y" >> .config
+
+    echo "✅ تم ضبط وتثبيت wpad-basic-wolfssl و EoIP في .config."
 fi
 
 # ==========================================
@@ -763,14 +774,14 @@ do
 done
 
 # ==========================================
-# 12. التحقق من وجود wpad-basic-wolfssl في .config
+# 12. التحقق النهائي من وجود wpad-basic-wolfssl في .config
 # ==========================================
 if [ -f .config ]; then
-    if grep -q "^CONFIG_PACKAGE_wpad-basic-wolfssl=y" .config; then
-        echo "✅ CONFIG_PACKAGE_wpad-basic-wolfssl=y مفعّل في .config."
-    else
-        echo "⚠️ تحذير: CONFIG_PACKAGE_wpad-basic-wolfssl=y غير موجود في .config؛ تأكد من إضافته قبل make defconfig."
-    fi
+    grep -q "^CONFIG_PACKAGE_libwolfssl=y" .config || echo "CONFIG_PACKAGE_libwolfssl=y" >> .config
+    grep -q "^CONFIG_PACKAGE_libustream-wolfssl=y" .config || echo "CONFIG_PACKAGE_libustream-wolfssl=y" >> .config
+    grep -q "^CONFIG_PACKAGE_wpad-basic-wolfssl=y" .config || echo "CONFIG_PACKAGE_wpad-basic-wolfssl=y" >> .config
+    echo "حالة حزم wpad و wolfssl في .config:"
+    grep -E "CONFIG_PACKAGE_(wpad|libwolfssl|libustream-wolfssl)" .config || true
 fi
 
 # ==========================================
@@ -1087,15 +1098,9 @@ chmod +x package/base-files/files/etc/uci-defaults/94-promax-ntp-clean
 # ==========================================
 # 20. جعل زر WPS يقوم بعمل فورمات بعد 15 ثانية وتعطيل زر Reset الخلفي
 # ==========================================
-rm -f package/base-files/files/etc/rc.button/wps \
-      package/base-files/files/etc/rc.button/mesh \
-      files/etc/rc.button/wps \
-      files/etc/rc.button/mesh
+rm -f package/base-files/files/etc/rc.button/wps       package/base-files/files/etc/rc.button/mesh       files/etc/rc.button/wps       files/etc/rc.button/mesh
 
-mkdir -p package/base-files/files/usr/bin \
-         package/base-files/files/etc/uci-defaults \
-         package/base-files/files/etc/rc.button \
-         files/etc/rc.button
+mkdir -p package/base-files/files/usr/bin          package/base-files/files/etc/uci-defaults          package/base-files/files/etc/rc.button          files/etc/rc.button
 
 cat << 'EOF' > package/base-files/files/usr/bin/promax-wps-reset.sh
 #!/bin/sh
