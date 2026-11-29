@@ -11,70 +11,10 @@
 #
 
 # ==========================================
-# 0. ضمان وجود وتفعيل حزم wpad-mbedtls و lldpd و luci-app-lldpd في .config وفي شجرة البناء
-# ==========================================
-if [ ! -d "feeds/luci/applications/luci-app-lldpd" ]; then
-    echo "🔍 جاري جلب luci-app-lldpd من مستودع OpenWrt..."
-    rm -rf /tmp/luci-lldpd-tmp
-    git clone --depth 1 --filter=blob:none --sparse https://git.openwrt.org/project/luci.git /tmp/luci-lldpd-tmp 2>/dev/null || true
-    if [ -d "/tmp/luci-lldpd-tmp" ]; then
-        git -C /tmp/luci-lldpd-tmp sparse-checkout set applications/luci-app-lldpd
-        if [ -d "/tmp/luci-lldpd-tmp/applications/luci-app-lldpd" ]; then
-            cp -rf /tmp/luci-lldpd-tmp/applications/luci-app-lldpd feeds/luci/applications/luci-app-lldpd
-            ./scripts/feeds update -i luci 2>/dev/null || true
-            ./scripts/feeds install -p luci luci-app-lldpd 2>/dev/null || true
-            echo "✅ تم تثبيت حزمة luci-app-lldpd في feeds/luci بنجاح."
-        else
-            echo "⚠️ تعذر استخراج مجلد luci-app-lldpd."
-        fi
-        rm -rf /tmp/luci-lldpd-tmp
-    else
-        echo "⚠️ تعذر الاتصال بمستودع luci لجلب luci-app-lldpd."
-    fi
-fi
-
-./scripts/feeds install -a -f mbedtls ustream-mbedtls wpad-mbedtls lldpd luci-app-lldpd 2>/dev/null || true
-
-if [ -f .config ]; then
-    sed -i '/CONFIG_PACKAGE_wpad/d' .config
-    sed -i '/# CONFIG_PACKAGE_wpad/d' .config
-    cat << 'EOF' >> .config
-# CONFIG_PACKAGE_wpad-basic is not set
-# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
-# CONFIG_PACKAGE_wpad-basic-wolfssl is not set
-# CONFIG_PACKAGE_wpad-mini is not set
-# CONFIG_PACKAGE_wpad-mini-mbedtls is not set
-# CONFIG_PACKAGE_wpad-mini-wolfssl is not set
-# CONFIG_PACKAGE_wpad-mesh-mbedtls is not set
-# CONFIG_PACKAGE_wpad-mesh-wolfssl is not set
-# CONFIG_PACKAGE_wpad-wolfssl is not set
-# CONFIG_PACKAGE_wpad-openssl is not set
-CONFIG_PACKAGE_libmbedtls=y
-CONFIG_PACKAGE_libustream-mbedtls=y
-CONFIG_PACKAGE_wpad-mbedtls=y
-CONFIG_PACKAGE_hostapd-common=y
-CONFIG_PACKAGE_lldpd=y
-CONFIG_PACKAGE_luci-app-lldpd=y
-EOF
-
-    make defconfig >/dev/null 2>&1 || true
-
-    sed -i '/CONFIG_PACKAGE_wpad-mbedtls/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d' .config
-    echo "CONFIG_PACKAGE_libmbedtls=y" >> .config
-    echo "CONFIG_PACKAGE_libustream-mbedtls=y" >> .config
-    echo "CONFIG_PACKAGE_wpad-mbedtls=y" >> .config
-    echo "CONFIG_PACKAGE_lldpd=y" >> .config
-    echo "CONFIG_PACKAGE_luci-app-lldpd=y" >> .config
-
-    echo "✅ تم ضبط وتثبيت wpad-mbedtls و lldpd في .config."
-fi
-
-# ==========================================
 # 1. تعيين اسم الجهاز (Hostname)
 # ==========================================
-if [ -f package/base-files/files/bin/config_generate ]; then
-    sed -i 's/OpenWrt/hosam.AX/g; s/ImmortalWrt/hosam.AX/g' package/base-files/files/bin/config_generate
-fi
+sed -i 's/OpenWrt/PROMAX/g' package/base-files/files/bin/config_generate
+sed -i 's/ImmortalWrt/PROMAX/g' package/base-files/files/bin/config_generate
 
 # ==========================================
 # 2. إعدادات الواي فاي الافتراضية (تفعيل الراديو)
@@ -106,7 +46,7 @@ uci set dhcp.lan.ndp=disabled
 
 # 4. تعيين IP ثابت و DNS (بدون Gateway)
 uci set network.lan.proto='static'
-uci set network.lan.ipaddr='192.168.1.20'
+uci set network.lan.ipaddr='192.168.1.21'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.dns='8.8.8.8 1.1.1.1'
 uci delete network.lan.gateway 2>/dev/null || true
@@ -120,32 +60,20 @@ if uci get wireless.default_radio1 >/dev/null 2>&1; then
 fi
 
 # 6. تعيين SSID
-uci set wireless.default_radio0.ssid='hossam-WIFI.6@'
+uci set wireless.default_radio0.ssid='promax'
 uci set wireless.default_radio0.encryption='none'
 if uci get wireless.default_radio1 >/dev/null 2>&1; then
-    uci set wireless.default_radio1.ssid='hossam-WIFI.6@5G'
+    uci set wireless.default_radio1.ssid='promax_5G'
     uci set wireless.default_radio1.encryption='none'
 fi
 
-# 7. ضبط منافذ الجسر br-lan بأمان دون إسقاط المنافذ النشطة في حال عدم تطابق الأسماء
+# 7. ضبط منافذ الجسر br-lan (lan1, lan2, lan3, wan) وتعطيل IPv6 على الجهاز
 for dev in $(uci show network 2>/dev/null | grep "=device" | cut -d'.' -f2 | cut -d'=' -f1); do
     if [ "$(uci -q get network.$dev.name)" = "br-lan" ]; then
-        existing_ports=$(uci -q get network.$dev.ports)
-        added_any=0
+        uci -q delete network.$dev.ports
         for p in lan1 lan2 lan3 wan; do
-            if [ -d "/sys/class/net/$p" ]; then
-                if [ "$added_any" -eq 0 ]; then
-                    uci -q delete network.$dev.ports
-                    added_any=1
-                fi
-                uci add_list network.$dev.ports="$p"
-            fi
+            uci add_list network.$dev.ports="$p"
         done
-        if [ "$added_any" -eq 0 ] && [ -z "$existing_ports" ]; then
-            for p in lan1 lan2 lan3 wan; do
-                uci add_list network.$dev.ports="$p"
-            done
-        fi
         uci set network.$dev.ipv6='0'
     fi
 done
@@ -164,8 +92,7 @@ chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
 # ضمان بقاء promisc مفعلاً على br-lan و eth0 عند إقلاع الشبكة
 if [ -f package/base-files/files/etc/rc.local ]; then
     if ! grep -q "promisc on" package/base-files/files/etc/rc.local; then
-        sed -i '/exit 0/i ip link set dev br-lan promisc on 2>/dev/null || true
-ip link set dev eth0 promisc on 2>/dev/null || true' package/base-files/files/etc/rc.local
+        sed -i '/exit 0/i ip link set dev br-lan promisc on 2>/dev/null || true\nip link set dev eth0 promisc on 2>/dev/null || true' package/base-files/files/etc/rc.local
     fi
 fi
 
@@ -203,32 +130,30 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/98-argon-theme
 
 # ==========================================
-# 5. تعديل wireless.js (dBm حتى 38 + Current power + 160 MHz)
+# 5. تعديل wireless.js (dBm حتى 40 + Current power + 160 MHz)
 # ==========================================
 WIRELESS_JS=$(find feeds/luci package -name "wireless.js" -path "*network*" 2>/dev/null | head -n 1)
 
 if [ -n "$WIRELESS_JS" ] && [ -f "$WIRELESS_JS" ]; then
     echo "تم العثور على wireless.js في: $WIRELESS_JS"
-    sed -i "s/
-//g" "$WIRELESS_JS"
-
-    # إعادة أي حدود 40 سابقة إلى 38
-    sed -i "s/i<=40/i<=38/g; s/i <= 40/i <= 38/g" "$WIRELESS_JS"
+    sed -i "s/\r//g" "$WIRELESS_JS"
 
     if grep -q "for (var i = 0; i < pwrlist.length; i++)" "$WIRELESS_JS"; then
         sed -i "s|for (var i = 0; i < pwrlist.length; i++)|for (var i = 27; i <= 38; i++) { pwrlist.push({dbm: i, mw: Math.round(Math.pow(10, (i-30)/10) * 1000)}); }; pwrlist = pwrlist.filter((v,i,a)=>a.findIndex(t=>(t.dbm===v.dbm))===i); for (var i = 0; i < pwrlist.length; i++)|g" "$WIRELESS_JS"
-        echo "✅ تمت إضافة قيم dBm (حتى 38) بنجاح."
+        echo "✅ تمت إضافة قيم dBm (حتى 40) بنجاح."
     fi
 
+    sed -i "s/i<=38/i<=40/g; s/i <= 38/i <= 40/g" "$WIRELESS_JS"
+
     awk '{
-        gsub(/this\.powerval=this\.wifiNetwork\?this\.wifiNetwork\.getTXPower\(\):null/, "this.powerval=(this.wifiNetwork?(uci.get("wireless",this.wifiNetwork.getWifiDeviceName(),"txpower")||this.wifiNetwork.getTXPower()):null)");
-        gsub(/this\.powerval = this\.wifiNetwork \? this\.wifiNetwork\.getTXPower\(\) : null/, "this.powerval = (this.wifiNetwork ? (uci.get("wireless", this.wifiNetwork.getWifiDeviceName(), "txpower") || this.wifiNetwork.getTXPower()) : null)");
-        gsub(/radioNet\.getTXPower\(\)/, "(uci.get("wireless", radioNet.getWifiDeviceName(), "txpower") || "36")");
+        gsub(/this\.powerval=this\.wifiNetwork\?this\.wifiNetwork\.getTXPower\(\):null/, "this.powerval=(this.wifiNetwork?(uci.get(\"wireless\",this.wifiNetwork.getWifiDeviceName(),\"txpower\")||this.wifiNetwork.getTXPower()):null)");
+        gsub(/this\.powerval = this\.wifiNetwork \? this\.wifiNetwork\.getTXPower\(\) : null/, "this.powerval = (this.wifiNetwork ? (uci.get(\"wireless\", this.wifiNetwork.getWifiDeviceName(), \"txpower\") || this.wifiNetwork.getTXPower()) : null)");
+        gsub(/radioNet\.getTXPower\(\)/, "(uci.get(\"wireless\", radioNet.getWifiDeviceName(), \"txpower\") || \"36\")");
         print
     }' "$WIRELESS_JS" > "$WIRELESS_JS.tmp" && mv "$WIRELESS_JS.tmp" "$WIRELESS_JS"
 
     sed -i "s/htmodelist\.VHT160/true/g; s/htmodelist\.HE160/true/g" "$WIRELESS_JS"
-    echo "✅ تم تعديل wireless.js بنجاح."
+    echo "✅ تم تعديل wireless.js وتحديث Current power بنجاح."
 else
     echo "⚠️ لم يتم العثور على wireless.js."
 fi
@@ -267,9 +192,8 @@ if [ -f "$MENU_SYS_JSON" ]; then
     { print }
     ' "$MENU_SYS_JSON" > "$MENU_SYS_JSON.tmp" && mv "$MENU_SYS_JSON.tmp" "$MENU_SYS_JSON"
 
-    sed -i ':a;N;$!ba;s/,\s*
-\s*}/
-}/g' "$MENU_SYS_JSON" 2>/dev/null || true
+    # إزالة أي فاصلة زائدة تسبق قوس إغلاق الكائن } لضمان سلامة صياغة JSON
+    sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_SYS_JSON" 2>/dev/null || true
     echo "✅ تم حذف تبويبات SSH و SSH-Keys و HTTP(S) Access من قائمة LuCI بنجاح."
 fi
 
@@ -490,7 +414,7 @@ return view.extend({
 		]);
 
 		fs.exec('/sbin/firstboot', [ '-r', '-y' ]);
-		ui.awaitReconnect('192.168.1.20', '192.168.1.1', 'openwrt.lan');
+		ui.awaitReconnect('192.168.1.21', '192.168.1.1', 'openwrt.lan');
 	},
 
 	handleSysupgrade: function(storage_size, has_rootfs_data, ev) {
@@ -533,7 +457,7 @@ return view.extend({
 			if (!is_valid || is_too_big) {
 				body.push(E('p', { 'class': 'alert-message' }, [
 					res[2].stderr ? res[2].stderr : '',
-					res[2].stderr ? E('br') : '',
+					res[2].stderr ? E( br ) : '',
 					_('The uploaded image file does not contain a supported format. Make sure that you choose the generic image format for your platform.')
 				]));
 			}
@@ -572,7 +496,7 @@ return view.extend({
 								E('p', { 'class': 'spinning' }, _('The system is flashing the new firmware image now. Do not power off the device!'))
 							]);
 							fs.exec('/sbin/sysupgrade', args);
-							ui.awaitReconnect('192.168.1.20', '192.168.1.1', 'openwrt.lan');
+							ui.awaitReconnect('192.168.1.21', '192.168.1.1', 'openwrt.lan');
 						})
 					}, [ _('Continue') ])
 				])
@@ -589,7 +513,7 @@ return view.extend({
 		    procmtd = rpc_replies[2] || '',
 		    procpart = rpc_replies[3] || '',
 		    procmounts = rpc_replies[4] || '',
-		    has_rootfs_data = (procmtd.match(/"rootfs_data"/) != null) || (procmounts.match("overlayfs:\/overlay \/ ") != null),
+		    has_rootfs_data = (procmtd.match(/"rootfs_data"/) != null) || (procmounts.match("overlayfs:\\/overlay \\/ ") != null),
 		    storage_size = findStorageSize(procmtd, procpart),
 		    m, s, o, ss;
 
@@ -644,7 +568,7 @@ fi
 for FOOTER_FILE in $(find feeds package -path "*argon*" \( -name "footer.htm" -o -name "footer.ut" -o -name "footer_login.ut" \) 2>/dev/null); do
     case "$(basename "$FOOTER_FILE")" in
         footer_login.ut)
-            cat << 'EOF' > "$FOOTER_FILE"
+            cat <<  EOF  > "$FOOTER_FILE"
 <footer class="login-footer">
         <div class="container">
                 <div class="row">
@@ -654,13 +578,13 @@ for FOOTER_FILE in $(find feeds package -path "*argon*" \( -name "footer.htm" -o
                 </div>
         </div>
 </footer>
-{% include('themes/' + theme + '/page_scripts', { is_login: true }) %}
+{% include( themes/  + theme +  /page_scripts , { is_login: true }) %}
 </body>
 </html>
 EOF
             ;;
         footer.ut)
-            cat << 'EOF' > "$FOOTER_FILE"
+            cat <<  EOF  > "$FOOTER_FILE"
 </div>
 <footer class="mobile-hide" style="position: static !important; clear: both !important; text-wrap: auto; margin-top: 24px; padding-bottom: 12px; z-index: 1 !important;">
 	<div class="footer-content" style="display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: end;">
@@ -687,7 +611,7 @@ footer, .footer, #footer, .argon-footer {
 EOF
             ;;
         footer.htm)
-            cat << 'EOF' > "$FOOTER_FILE"
+            cat <<  EOF  > "$FOOTER_FILE"
 <%#
  Argon theme footer
 -%>
@@ -721,20 +645,48 @@ EOF
 done
 
 # ==========================================
-# 12. ضبط مستودعات opkg على 22.03.7 و HTTP لتفادي أخطاء الروابط القديمة و TLS
+# 12. ضبط حزمة wpad الكاملة (802.11r + 802.11s Mesh) و lldpd لنسخة 22.03-SNAPSHOT
+# ==========================================
+./scripts/feeds update packages luci >/dev/null 2>&1 || true
+./scripts/feeds install wpad-mesh-mbedtls wpad-mbedtls lldpd luci-app-lldpd >/dev/null 2>&1 || true
+
+if [ -f .config ]; then
+    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d' .config
+    cat << 'EOF' >> .config
+# CONFIG_PACKAGE_wpad-basic is not set
+# CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+# CONFIG_PACKAGE_wpad-basic-wolfssl is not set
+# CONFIG_PACKAGE_wpad-mini is not set
+# CONFIG_PACKAGE_wpad-mini-mbedtls is not set
+# CONFIG_PACKAGE_wpad-mini-wolfssl is not set
+# CONFIG_PACKAGE_wpad-wolfssl is not set
+# CONFIG_PACKAGE_wpad-mesh-wolfssl is not set
+# CONFIG_PACKAGE_wpad-openssl is not set
+# CONFIG_PACKAGE_wpad-mesh-openssl is not set
+CONFIG_PACKAGE_wpad-mesh-mbedtls=y
+CONFIG_PACKAGE_lldpd=y
+CONFIG_PACKAGE_luci-app-lldpd=y
+EOF
+    make defconfig >/dev/null 2>&1 || true
+    echo "✅ تم ضبط wpad-mesh-mbedtls و lldpd لنسخة 22.03-SNAPSHOT."
+fi
+
+
+# ==========================================
+# 13. ضبط مستودعات opkg على HTTP لتفادي أخطاء شهادة TLS
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 #!/bin/sh
 if [ -f /etc/opkg/distfeeds.conf ]; then
-    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/22.03.7/|g' /etc/opkg/distfeeds.conf
+    sed -i 's|https://|http://|g' /etc/opkg/distfeeds.conf
 fi
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 
 # ==========================================
-# 13. إخفاء تبويب Argon Config وتبويب Software من قائمة LuCI نهائياً
+# 14. إخفاء تبويب Argon Config وتبويب Software من قائمة LuCI نهائياً
 # ==========================================
 for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*.json" 2>/dev/null); do
     case "$(basename "$MENU_FILE")" in
@@ -759,42 +711,18 @@ for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*
         { print }
         ' "$MENU_FILE" > "$MENU_FILE.tmp" && mv "$MENU_FILE.tmp" "$MENU_FILE"
 
-        sed -i ':a;N;$!ba;s/,\s*
-\s*}/
-}/g' "$MENU_FILE" 2>/dev/null || true
+        sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_FILE" 2>/dev/null || true
         echo "✅ تم إخفاء العناصر المستهدفة من: $MENU_FILE"
     fi
 done
 
 # ==========================================
-# 14. دمج إضافة quicksetup_backup.tar.gz داخل الفيرموير مع إصلاح صلاحيات ACL و quicksetup-apply
+# 15. دمج إضافة quicksetup_backup.tar.gz داخل الفيرموير
 # ==========================================
 mkdir -p package/base-files/files
 if [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
     tar -xzf "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" -C package/base-files/files/
     chmod +x package/base-files/files/etc/init.d/wizard 2>/dev/null || true
-    chmod +x package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
-    sed -i 's/
-//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
-
-    ACL_FILE="package/base-files/files/usr/share/rpcd/acl.d/luci-app-quicksetup.json"
-    if [ -f "$ACL_FILE" ]; then
-        python3 - "$ACL_FILE" << 'PYEOF'
-import sys, json
-p = sys.argv[1]
-with open(p, "r", encoding="utf-8", errors="ignore") as f:
-    raw = f.read().strip()
-while raw.endswith("}}"):
-    try:
-        json.loads(raw)
-        break
-    except Exception:
-        raw = raw[:-1].rstrip()
-with open(p, "w", encoding="utf-8") as f:
-    f.write(raw + "
-")
-PYEOF
-    fi
 
     mkdir -p package/base-files/files/etc/uci-defaults
     cat << 'EOF' > package/base-files/files/etc/uci-defaults/95-enable-quicksetup
@@ -803,35 +731,42 @@ if [ -x /etc/init.d/wizard ]; then
     /etc/init.d/wizard enable 2>/dev/null || true
     /etc/init.d/wizard start 2>/dev/null || true
 fi
-[ -f /usr/sbin/quicksetup-apply ] && chmod +x /usr/sbin/quicksetup-apply 2>/dev/null || true
 rm -rf /tmp/luci-indexcache /tmp/luci-modulecache
 exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/95-enable-quicksetup
-    echo "✅ تم دمج إضافة quicksetup وإصلاح صلاحياتها بنجاح."
+    echo "✅ تم دمج إضافة quicksetup وتفعيل خدمة wizard بنجاح."
 else
     echo "⚠️ تحذير: لم يتم العثور على ملف quicksetup_backup.tar.gz في المستودع."
 fi
 
 # ==========================================
-# 15. استبدال صورة argon.svg في صفحة الدخول لثيم Argon
+# 16. استبدال صورة argon.svg في صفحة الدخول لثيم Argon
 # ==========================================
 ARGON_SVG_SRC="$GITHUB_WORKSPACE/argon.svg"
 if [ -f "$ARGON_SVG_SRC" ]; then
     mkdir -p package/base-files/files/www/luci-static/argon/img
     cp -f "$ARGON_SVG_SRC" package/base-files/files/www/luci-static/argon/img/argon.svg
-    echo "✅ تم نسخ argon.svg إلى package/base-files/files/www/luci-static/argon/img/argon.svg"
 
-    for SVG_TARGET in $(find feeds package -name "argon.svg" 2>/dev/null); do
-        cp -f "$ARGON_SVG_SRC" "$SVG_TARGET"
-        echo "✅ تم تحديث: $SVG_TARGET"
+    for SVG_TARGET in \
+        "package/luci-theme-argon/htdocs/luci-static/argon/img/argon.svg" \
+        "feeds/luci/themes/luci-theme-argon/htdocs/luci-static/argon/img/argon.svg" \
+        "package/luci-theme-argon/root/www/luci-static/argon/img/argon.svg" \
+        "feeds/luci/themes/luci-theme-argon/root/www/luci-static/argon/img/argon.svg"
+    do
+        if [ -f "$SVG_TARGET" ]; then
+            cp -f "$ARGON_SVG_SRC" "$SVG_TARGET"
+            echo "✅ تم تحديث: $SVG_TARGET"
+        fi
     done
+
+    echo "✅ تم دمج صورة argon.svg بنجاح."
 else
     echo "⚠️ تحذير: لم يتم العثور على ملف argon.svg في $GITHUB_WORKSPACE."
 fi
 
 # ==========================================
-# 16. تسلسل إضاءة LEDs عند الإقلاع والاستقرار وضبط المؤشرات + DTS
+# 17. تسلسل إضاءة LEDs عند الإقلاع والاستقرار وضبط المؤشرات + DTS
 # ==========================================
 echo "🔍 البحث عن ملفات DTS الخاصة باللمبات والجهاز..."
 DTS_TARGET="target/linux/ramips/dts/mt7621_xiaomi_mi-router-cr660x.dtsi"
@@ -839,8 +774,7 @@ DTS_FILES=$(grep -rnE "yellow:sys|yellow:net|blue:sys|blue:net" target/linux/ram
 if [ -f "$DTS_TARGET" ]; then
     DTS_FILES="$DTS_TARGET $DTS_FILES"
 fi
-DTS_FILES=$(printf "%s
-" $DTS_FILES | awk '!seen[$0]++')
+DTS_FILES=$(printf "%s\n" $DTS_FILES | awk '!seen[$0]++')
 
 for dts in $DTS_FILES; do
     if [ -f "$dts" ]; then
@@ -861,22 +795,16 @@ def patch_single_led(match):
         if re.search(r'default-state\s*=', body):
             body = re.sub(r'default-state\s*=\s*"[^"]*"\s*;', 'default-state = "on";', body)
         else:
-            body = body.rstrip() + '
-			default-state = "on";
-		'
+            body = body.rstrip() + '\n\t\t\tdefault-state = "on";\n\t\t'
     elif re.search(r'label\s*=\s*"blue:(sys|net)"', body):
         if re.search(r'default-state\s*=', body):
             body = re.sub(r'default-state\s*=\s*"[^"]*"\s*;', 'default-state = "off";', body)
         else:
-            body = body.rstrip() + '
-			default-state = "off";
-		'
+            body = body.rstrip() + '\n\t\t\tdefault-state = "off";\n\t\t'
 
     return f"{prefix}{body}{suffix}"
 
-pattern = re.compile(r'(
-	+[a-zA-Z0-9_-]+\s*\{)(.*?)(
-	+\};)', re.DOTALL)
+pattern = re.compile(r'(\n\t+[a-zA-Z0-9_-]+\s*\{)(.*?)(\n\t+\};)', re.DOTALL)
 new_content = pattern.sub(patch_single_led, content)
 
 if new_content != content:
@@ -933,8 +861,7 @@ set_wan_blue_link_only() {
     echo 0 > "/sys/class/leds/$LED_B2/brightness" 2>/dev/null || true
 
     if [ -f "/sys/class/leds/$LED_B2/trigger" ]; then
-        WAN_TRIG=$(tr ' ' '
-' < "/sys/class/leds/$LED_B2/trigger" | tr -d '[]' | grep -E 'mt7530.*:04:link|mt7530.*:00:link|mt7530.*:link' | head -n 1)
+        WAN_TRIG=$(tr ' ' '\n' < "/sys/class/leds/$LED_B2/trigger" | tr -d '[]' | grep -E 'mt7530.*:04:link|mt7530.*:00:link|mt7530.*:link' | head -n 1)
         if [ -n "$WAN_TRIG" ]; then
             echo "$WAN_TRIG" > "/sys/class/leds/$LED_B2/trigger" 2>/dev/null || true
             return 0
