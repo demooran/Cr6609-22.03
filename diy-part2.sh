@@ -66,7 +66,7 @@ uci set dhcp.lan.dhcpv6='disabled'
 uci set dhcp.lan.ndp='disabled'
 
 uci set network.lan.proto='static'
-uci set network.lan.ipaddr='192.168.1.21'
+uci set network.lan.ipaddr='192.168.1.20'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.dns='8.8.8.8 1.1.1.1'
 uci -q delete network.lan.gateway
@@ -143,7 +143,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 
 # ==========================================
-# 8. تفعيل ثيم Argon ودمج الخلفية و argon.svg
+# 8. تفعيل ثيم Argon ودمج الخلفية و argon.svg داخل حزمة الثيم
 # ==========================================
 if [ -f .config ] && ! grep -q "^CONFIG_PACKAGE_luci-theme-argon=y" .config; then
     echo "CONFIG_PACKAGE_luci-theme-argon=y" >> .config
@@ -156,12 +156,14 @@ if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/bg.jpg" ]; then
 fi
 
 if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/argon.svg" ]; then
-    mkdir -p package/base-files/files/www/luci-static/argon/img
-    cp -f "$GITHUB_WORKSPACE/argon.svg" package/base-files/files/www/luci-static/argon/img/argon.svg
-    for SVG_TARGET in $(find feeds package -name "argon.svg" 2>/dev/null); do
+    for SVG_TARGET in $(find feeds package -path "*luci-theme-argon*" -name "argon.svg" 2>/dev/null); do
         cp -f "$GITHUB_WORKSPACE/argon.svg" "$SVG_TARGET"
     done
-    echo "✅ تم تحديث argon.svg."
+    for IMG_DIR in $(find feeds package -type d -path "*luci-theme-argon*img*" 2>/dev/null); do
+        cp -f "$GITHUB_WORKSPACE/argon.svg" "$IMG_DIR/argon.svg"
+    done
+    rm -f package/base-files/files/www/luci-static/argon/img/argon.svg
+    echo "✅ تم تحديث argon.svg داخل حزمة الثيم مباشرة."
 fi
 
 sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
@@ -644,6 +646,7 @@ fi
 mkdir -p package/base-files/files
 if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
     tar -xzf "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" -C package/base-files/files/
+    rm -f package/base-files/files/www/luci-static/argon/img/argon.svg
     chmod +x package/base-files/files/etc/init.d/wizard 2>/dev/null || true
     chmod +x package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
     sed -i 's/\r//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
