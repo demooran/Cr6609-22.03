@@ -68,7 +68,7 @@ jobs:
         path: |
           /workdir/openwrt/dl
           /workdir/ccache
-        key: openwrt-22.03-ramips-mt7621-${{ hashFiles('.config', 'diy-part1.sh', 'diy-part2.sh') }}
+        key: openwrt-22.03-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
         restore-keys: |
           openwrt-22.03-ramips-mt7621-
           openwrt-22.03-
@@ -154,10 +154,33 @@ jobs:
       id: organize
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
       run: |
-        cd openwrt/bin/targets/*/*
+        TARGET_DIR=$(find /workdir/openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d | head -n 1)
+        if [ -z "$TARGET_DIR" ]; then
+          TARGET_DIR=$(find openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d | head -n 1)
+        fi
+        echo "TARGET_DIR=$TARGET_DIR"
+        if [ -z "$TARGET_DIR" ] || [ ! -d "$TARGET_DIR" ]; then
+          echo "❌ لم يتم العثور على مجلد الهدف في bin/targets"
+          exit 1
+        fi
+        cd "$TARGET_DIR"
         rm -rf packages
         echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
         echo "status=success" >> "$GITHUB_OUTPUT"
+        ls -la "$PWD"
+
+    - name: Upload artifact backup
+      if: steps.organize.outputs.status == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: openwrt-cr6609-firmware-${{ env.FILE_DATE || 'build' }}
+        path: |
+          ${{ env.FIRMWARE }}/*.bin
+          ${{ env.FIRMWARE }}/*.img*
+          ${{ env.FIRMWARE }}/*.tar*
+          ${{ env.FIRMWARE }}/*profiles*
+          ${{ env.FIRMWARE }}/sha256sums*
+        if-no-files-found: warn
 
     - name: Upload firmware to Releases
       if: steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
@@ -165,7 +188,22 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p "$GITHUB_WORKSPACE/release_assets"
-        find "${{ env.FIRMWARE }}" -maxdepth 1 -type f \( -name "*.bin" -o -name "*.img*" -o -name "*.tar*" -o -name "*profiles*" -o -name "sha256sums*" \) -exec cp -v {} "$GITHUB_WORKSPACE/release_assets/" \;
+        echo "=== محتويات مجلد الفيرموير ==="
+        ls -la "${{ env.FIRMWARE }}" || true
+
+        find "${{ env.FIRMWARE }}" -maxdepth 2 -type f \( \
+          -iname "*cr6609*.bin" -o \
+          -iname "*squashfs*.bin" -o \
+          -iname "*initramfs*.bin" -o \
+          -iname "*.bin" -o \
+          -iname "*.img*" -o \
+          -iname "*.tar*" -o \
+          -iname "*profiles*" -o \
+          -iname "sha256sums*" \
+        \) -exec cp -fv {} "$GITHUB_WORKSPACE/release_assets/" \;
+
+        echo "=== الملفات الجاهزة للرفع ==="
+        ls -la "$GITHUB_WORKSPACE/release_assets" || true
 
         if [ -z "$(ls -A "$GITHUB_WORKSPACE/release_assets")" ]; then
           echo "⚠️ لم يتم العثور على ملفات سوفتوير لرفعها إلى Releases."
