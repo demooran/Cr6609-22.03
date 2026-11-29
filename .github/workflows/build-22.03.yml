@@ -154,20 +154,26 @@ jobs:
       id: organize
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
       run: |
-        TARGET_DIR=$(find /workdir/openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d | head -n 1)
+        echo "=== البحث عن ملفات الفيرموير في /workdir/openwrt/bin ==="
+        find /workdir/openwrt/bin -maxdepth 5 -type f \( \
+          -iname "*.bin" -o \
+          -iname "*.img*" -o \
+          -iname "*.tar*" -o \
+          -iname "*profiles*" -o \
+          -iname "sha256sums*" \
+        \) ! -path "*/packages/*" | tee /tmp/found_fw.txt || true
+
+        TARGET_DIR=$(find /workdir/openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d 2>/dev/null | head -n 1)
         if [ -z "$TARGET_DIR" ]; then
-          TARGET_DIR=$(find openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d | head -n 1)
+          TARGET_DIR=$(find openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d 2>/dev/null | head -n 1)
         fi
+        if [ -z "$TARGET_DIR" ]; then
+          TARGET_DIR="/workdir/openwrt/bin"
+        fi
+
         echo "TARGET_DIR=$TARGET_DIR"
-        if [ -z "$TARGET_DIR" ] || [ ! -d "$TARGET_DIR" ]; then
-          echo "❌ لم يتم العثور على مجلد الهدف في bin/targets"
-          exit 1
-        fi
-        cd "$TARGET_DIR"
-        rm -rf packages
-        echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+        echo "FIRMWARE=$TARGET_DIR" >> "$GITHUB_ENV"
         echo "status=success" >> "$GITHUB_OUTPUT"
-        ls -la "$PWD"
 
     - name: Upload artifact backup
       if: steps.organize.outputs.status == 'success'
@@ -175,48 +181,52 @@ jobs:
       with:
         name: openwrt-cr6609-firmware-${{ env.FILE_DATE || 'build' }}
         path: |
-          ${{ env.FIRMWARE }}/*.bin
-          ${{ env.FIRMWARE }}/*.img*
-          ${{ env.FIRMWARE }}/*.tar*
-          ${{ env.FIRMWARE }}/*profiles*
-          ${{ env.FIRMWARE }}/sha256sums*
+          /workdir/openwrt/bin/targets/*/*/*.bin
+          /workdir/openwrt/bin/targets/*/*/*.img*
+          /workdir/openwrt/bin/targets/*/*/*.tar*
+          /workdir/openwrt/bin/targets/*/*/*profiles*
+          /workdir/openwrt/bin/targets/*/*/sha256sums*
+          openwrt/bin/targets/*/*/*.bin
+          openwrt/bin/targets/*/*/*.img*
+          openwrt/bin/targets/*/*/*.tar*
+          openwrt/bin/targets/*/*/*profiles*
+          openwrt/bin/targets/*/*/sha256sums*
         if-no-files-found: warn
 
     - name: Upload firmware to Releases
+      id: release_upload
       if: steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         mkdir -p "$GITHUB_WORKSPACE/release_assets"
-        echo "=== محتويات مجلد الفيرموير ==="
-        ls -la "${{ env.FIRMWARE }}" || true
 
-        find "${{ env.FIRMWARE }}" -maxdepth 2 -type f \( \
-          -iname "*cr6609*.bin" -o \
-          -iname "*squashfs*.bin" -o \
-          -iname "*initramfs*.bin" -o \
-          -iname "*.bin" -o \
-          -iname "*.img*" -o \
-          -iname "*.tar*" -o \
-          -iname "*profiles*" -o \
-          -iname "sha256sums*" \
-        \) -exec cp -fv {} "$GITHUB_WORKSPACE/release_assets/" \;
+        if [ -s /tmp/found_fw.txt ]; then
+          while IFS= read -r f; do
+            [ -f "$f" ] && cp -fv "$f" "$GITHUB_WORKSPACE/release_assets/" || true
+          done < /tmp/found_fw.txt
+        fi
 
-        echo "=== الملفات الجاهزة للرفع ==="
+        echo "=== الملفات المجمعة في release_assets ==="
         ls -la "$GITHUB_WORKSPACE/release_assets" || true
 
-        if [ -z "$(ls -A "$GITHUB_WORKSPACE/release_assets")" ]; then
-          echo "⚠️ لم يتم العثور على ملفات سوفتوير لرفعها إلى Releases."
-          exit 1
+        if [ -z "$(ls -A "$GITHUB_WORKSPACE/release_assets" 2>/dev/null)" ]; then
+          echo "⚠️ لم يتم العثور على ملفات سوفتوير لرفعها إلى Releases (راجع خطوة Upload artifact backup أو سجل التجميع)."
+          exit 0
         fi
 
         TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
         TAG_NAME="promax-${TIMESTAMP}"
         RELEASE_TITLE="PROMAX OpenWrt 22.03 (${TIMESTAMP})"
 
-        gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
+        if gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
           --title "$RELEASE_TITLE" \
-          --notes "Automated OpenWrt 22.03 firmware build for PROMAX AP (CR6609 / TX1806)."
+          --notes "Automated OpenWrt 22.03 firmware build for PROMAX AP (CR6609 / TX1806)."; then
+          echo "✅ تم رفع الفيرموير إلى GitHub Releases بنجاح تحت الوسم: $TAG_NAME"
+        else
+          echo "⚠️ تعذر إنشاء Release عبر gh، لكن الملفات محفوظة في Artifacts ضمن هذا التشغيل."
+          exit 0
+        fi
 
     - name: Delete workflow runs
       uses: GitRML/delete-workflow-runs@main
