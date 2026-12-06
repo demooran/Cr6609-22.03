@@ -35,16 +35,20 @@ EOF
 fi
 
 # ==========================================
-# 2. إضافة باتش مخصص لـ mt76 / mt7915 بأمان
+# 2. فحص دوال وحدود txpower داخل mt76 / mt7915 قبل توليد الباتش
 # ==========================================
 MT76_DIR="package/kernel/mt76"
 MT76_PATCH_DIR="$MT76_DIR/patches"
 if [ -d "$MT76_DIR" ]; then
     mkdir -p "$MT76_PATCH_DIR"
-    echo "🔍 فحص مراجع txpower داخل $MT76_DIR ..."
-    grep -rnE "txpower|max_txpower|MT7915_SKU" "$MT76_DIR" 2>/dev/null | head -n 25 || true
+    echo "=== [MT76] Makefile & patches ==="
+    head -n 60 "$MT76_DIR/Makefile" 2>/dev/null || true
+    ls -la "$MT76_PATCH_DIR" 2>/dev/null || true
 
-    # إذا كان هناك باتش جاهز مسبقاً في مستودع العمل، يتم نسخه مباشرة إلى patches
+    echo "=== [MT76] Search txpower / power limits ==="
+    find "$MT76_DIR" -maxdepth 4 -type f 2>/dev/null | head -n 60
+    grep -rnE "txpower|max_txpower|pwr_limit|target_power|sku" "$MT76_DIR" 2>/dev/null | head -n 60 || true
+
     if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" ]; then
         cp -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" "$MT76_PATCH_DIR/999-mt76-txpower.patch"
         echo "✅ تم نسخ 999-mt76-txpower.patch إلى $MT76_PATCH_DIR"
