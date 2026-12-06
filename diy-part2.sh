@@ -51,15 +51,28 @@ if [ -d "$MT76_DIR" ]; then
         python3 - <<PY
 path = "$MT76_SRC/mt7915/init.c"
 with open(path, "r", encoding="utf-8", errors="ignore") as f:
-    content = f.read()
+    lines = f.readlines()
 
-target = "\t\ttarget_power = mt76_get_rate_power_limits(phy->mt76, chan,\n\t\t\t\t\t\t\ttarget_power);"
-replacement = target + "\n\t\ttarget_power = max_t(u32, target_power, 76);"
+new_lines = []
+inserted = False
+for line in lines:
+    if not inserted and "mt76_get_rate_power_limits(" in line:
+        indent = line[:len(line) - len(line.lstrip())]
+        new_lines.append(line)
+        if ");" in line:
+            new_lines.append(f"{indent}target_power = max_t(u32, target_power, 76);\n")
+            inserted = True
+        continue
 
-if target in content and "max_t(u32, target_power, 76)" not in content:
-    content = content.replace(target, replacement, 1)
+    new_lines.append(line)
+    if not inserted and any("mt76_get_rate_power_limits(" in prev for prev in new_lines[-3:]) and ");" in line:
+        indent = line[:len(line) - len(line.lstrip())]
+        new_lines.append(f"{indent}target_power = max_t(u32, target_power, 76);\n")
+        inserted = True
+
+if inserted:
     with open(path, "w", encoding="utf-8") as f:
-        f.write(content)
+        f.writelines(new_lines)
 PY
         (cd "$MT76_SRC" && diff -u mt7915/init.c.orig mt7915/init.c \
             | sed 's|--- mt7915/init.c.orig|--- a/mt7915/init.c|; s|+++ mt7915/init.c|+++ b/mt7915/init.c|') \
@@ -70,7 +83,8 @@ PY
             echo "✅ تم توليد 999-mt76-txpower.patch بنجاح:"
             cat "$MT76_PATCH_DIR/999-mt76-txpower.patch"
         else
-            echo "⚠️ تعذر مطابقة السطر في mt7915/init.c لتوليد الباتش."
+            echo "⚠️ تعذر توليد الباتش، جاري طباعة الأسطر حول mt76_get_rate_power_limits:"
+            grep -n -C 5 "mt76_get_rate_power_limits" "$MT76_SRC/mt7915/init.c" || true
         fi
     fi
 fi
