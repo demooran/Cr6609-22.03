@@ -66,7 +66,7 @@ uci set dhcp.lan.dhcpv6='disabled'
 uci set dhcp.lan.ndp='disabled'
 
 uci set network.lan.proto='static'
-uci set network.lan.ipaddr='192.168.1.20'
+uci set network.lan.ipaddr='192.168.1.21'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.dns='8.8.8.8 1.1.1.1'
 uci -q delete network.lan.gateway
@@ -104,12 +104,12 @@ cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-pow
 if uci -q get wireless.@wifi-device[0] >/dev/null 2>&1; then
     uci set wireless.@wifi-device[0].disabled='0'
     uci set wireless.@wifi-device[0].country='PA'
-    uci set wireless.@wifi-device[0].txpower='27'
+    uci set wireless.@wifi-device[0].txpower='36'
 fi
 if uci -q get wireless.@wifi-device[1] >/dev/null 2>&1; then
     uci set wireless.@wifi-device[1].disabled='0'
     uci set wireless.@wifi-device[1].country='PA'
-    uci set wireless.@wifi-device[1].txpower='27'
+    uci set wireless.@wifi-device[1].txpower='36'
 fi
 uci commit wireless
 exit 0
@@ -141,129 +141,6 @@ fi
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
-
-# ==========================================
-# 8. تفعيل ثيم Argon ودمج الخلفية و argon.svg داخل حزمة الثيم
-# ==========================================
-if [ -f .config ] && ! grep -q "^CONFIG_PACKAGE_luci-theme-argon=y" .config; then
-    echo "CONFIG_PACKAGE_luci-theme-argon=y" >> .config
-fi
-
-mkdir -p package/base-files/files/www/luci-static/argon/background/
-if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/bg.jpg" ]; then
-    cp -f "$GITHUB_WORKSPACE/bg.jpg" package/base-files/files/www/luci-static/argon/background/bg.jpg
-    echo "✅ تم نسخ خلفية الثيم bg.jpg."
-fi
-
-if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/argon.svg" ]; then
-    for SVG_TARGET in $(find feeds package -path "*luci-theme-argon*" -name "argon.svg" 2>/dev/null); do
-        cp -f "$GITHUB_WORKSPACE/argon.svg" "$SVG_TARGET"
-    done
-    for IMG_DIR in $(find feeds package -type d -path "*luci-theme-argon*img*" 2>/dev/null); do
-        cp -f "$GITHUB_WORKSPACE/argon.svg" "$IMG_DIR/argon.svg"
-    done
-    rm -f package/base-files/files/www/luci-static/argon/img/argon.svg
-    echo "✅ تم تحديث argon.svg داخل حزمة الثيم مباشرة."
-fi
-
-sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/collections/luci/Makefile 2>/dev/null || true
-sed -i 's/luci-theme-bootstrap/luci-theme-argon/g' feeds/luci/modules/luci-base/Makefile 2>/dev/null || true
-
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/95-argon-theme
-#!/bin/sh
-if [ -d /www/luci-static/argon ]; then
-    uci set luci.main.mediaurlbase='/luci-static/argon'
-    uci -q set argon.@global[0].bing_background='0'
-    uci -q set argon.@global[0].mode='normal'
-    uci commit luci
-    uci -q commit argon
-    rm -rf /tmp/luci-*
-fi
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/95-argon-theme
-
-# ==========================================
-# 9. تخصيص الفوتر (Footer) لثيم Argon ومنع تراكبه مع أزرار Save / Apply
-# ==========================================
-for FOOTER_FILE in $(find feeds package -path "*argon*" \( -name "footer.htm" -o -name "footer.ut" -o -name "footer_login.ut" \) 2>/dev/null); do
-    case "$(basename "$FOOTER_FILE")" in
-        footer_login.ut)
-            cat << 'EOF' > "$FOOTER_FILE"
-<footer class="login-footer">
-        <div class="container">
-                <div class="row">
-                        <div class="col-lg-12 text-center">
-                                <span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
-                        </div>
-                </div>
-        </div>
-</footer>
-{% include('themes/' + theme + '/page_scripts', { is_login: true }) %}
-</body>
-</html>
-EOF
-            ;;
-        footer.ut)
-            cat << 'EOF' > "$FOOTER_FILE"
-</div>
-<footer class="mobile-hide" style="position: static !important; clear: both !important; text-wrap: auto; margin-top: 24px; padding-bottom: 12px; z-index: 1 !important;">
-	<div class="footer-content" style="display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: end;">
-		<span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
-	</div>
-</footer>
-<style>
-.cbi-page-actions {
-	position: relative !important;
-	z-index: 50 !important;
-	margin-bottom: 24px !important;
-}
-footer, .footer, #footer, .argon-footer {
-	position: static !important;
-	z-index: 1 !important;
-	clear: both !important;
-}
-</style>
-</main>
-</div>
-</div>
-</body>
-</html>
-EOF
-            ;;
-        footer.htm)
-            cat << 'EOF' > "$FOOTER_FILE"
-<%#
- Argon theme footer
--%>
-</div>
-<footer class="mobile-hide" style="position: static !important; clear: both !important; text-wrap: auto; margin-top: 24px; padding-bottom: 12px; z-index: 1 !important;">
-	<div class="footer-content" style="display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: end;">
-		<span style="color: #5e72e4; font-weight: 500;">Ahosam-wifi-770528863</span>
-	</div>
-</footer>
-<style>
-.cbi-page-actions {
-	position: relative !important;
-	z-index: 50 !important;
-	margin-bottom: 24px !important;
-}
-footer, .footer, #footer, .argon-footer {
-	position: static !important;
-	z-index: 1 !important;
-	clear: both !important;
-}
-</style>
-</main>
-</div>
-</div>
-</body>
-</html>
-EOF
-            ;;
-    esac
-    echo "✅ تم تخصيص الفوتر في: $FOOTER_FILE"
-done
 
 # ==========================================
 # 10. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
@@ -398,7 +275,7 @@ return baseclass.extend({
 			);
 		}
 
-		var customTag = 'Ahosam-wifi-770528863';
+		var customTag = 'PROMAX-wifi-772020344';
 		var fields = [
 			_('Hostname'),         boardinfo.hostname,
 			_('Model'),            boardinfo.model,
@@ -663,51 +540,4 @@ exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/94-enable-quicksetup
     echo "✅ تم دمج quicksetup_backup.tar.gz بنجاح."
-fi
-
-# ==========================================
-# 14. إضاءة LEDs بعد الإقلاع بأمان (دون تعديل ملفات DTS)
-# ==========================================
-mkdir -p package/base-files/files/usr/bin
-cat << 'EOF' > package/base-files/files/usr/bin/promax-led-boot.sh
-#!/bin/sh
-
-LED_Y1="yellow:sys"
-LED_Y2="yellow:net"
-LED_B1="blue:sys"
-LED_B2="blue:net"
-
-set_brightness() {
-    local led="$1"
-    local val="$2"
-    [ -d "/sys/class/leds/$led" ] || return 0
-    if [ -f "/sys/class/leds/$led/trigger" ] && [ "$val" = "0" ]; then
-        echo "none" > "/sys/class/leds/$led/trigger" 2>/dev/null || true
-    fi
-    if [ -f "/sys/class/leds/$led/brightness" ]; then
-        echo "$val" > "/sys/class/leds/$led/brightness" 2>/dev/null || true
-    fi
-}
-
-(
-    sleep 3
-    set_brightness "$LED_Y2" 0
-    set_brightness "$LED_Y1" 0
-    if [ -d "/sys/class/leds/$LED_B1" ]; then
-        if [ -f "/sys/class/leds/$LED_B1/trigger" ]; then
-            echo "default-on" > "/sys/class/leds/$LED_B1/trigger" 2>/dev/null || true
-        fi
-        MAX_B1=$(cat "/sys/class/leds/$LED_B1/max_brightness" 2>/dev/null || echo 255)
-        set_brightness "$LED_B1" "$MAX_B1"
-    fi
-    set_brightness "$LED_B2" 0
-) >/dev/null 2>&1 &
-exit 0
-EOF
-chmod +x package/base-files/files/usr/bin/promax-led-boot.sh
-
-if [ -f package/base-files/files/etc/rc.local ]; then
-    if ! grep -q "promax-led-boot.sh" package/base-files/files/etc/rc.local; then
-        sed -i '/exit 0/i /usr/bin/promax-led-boot.sh' package/base-files/files/etc/rc.local
-    fi
 fi
