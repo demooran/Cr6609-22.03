@@ -1,0 +1,15 @@
+--- a/mt7915/init.c
++++ b/mt7915/init.c
+@@ -295,12 +295,13 @@
+ 			target_power = max(target_power, val);
+ 		}
+ 
+ 		target_power += pwr_delta;
+ 		target_power = mt76_get_rate_power_limits(phy->mt76, chan,
+ 							target_power);
++		target_power = max(target_power, 76);
+ 
+ 		target_power -= nss_delta;
+ 		target_power = DIV_ROUND_UP(target_power, 2);
+ 
+ 		chan->orig_pwr = target_power;
