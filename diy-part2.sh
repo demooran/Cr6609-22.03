@@ -50,9 +50,53 @@ if [ -f "$WIFI_FILE" ]; then
 fi
 
 # ==========================================
-# 4. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
+# 4. ضبط مستودعات opkg على HTTP لنسخة 22.03.7
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
+cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
+#!/bin/sh
+if [ -f /etc/opkg/distfeeds.conf ]; then
+    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/22.03.7/|g' /etc/opkg/distfeeds.conf
+fi
+exit 0
+EOF
+chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
+
+# ==========================================
+# 5. تعطيل الخدمات غير المطلوبة في وضع AP
+# ==========================================
+cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
+#!/bin/sh
+for svc in firewall eoip mwan3 odhcpd dnsmasq; do
+    if [ -x "/etc/init.d/$svc" ]; then
+        "/etc/init.d/$svc" disable >/dev/null 2>&1 || true
+        "/etc/init.d/$svc" stop >/dev/null 2>&1 || true
+    fi
+done
+exit 0
+EOF
+chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
+
+# ==========================================
+# 6. ضبط الدولة والقدرة والراديو للواي فاي
+# ==========================================
+cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
+#!/bin/sh
+idx=0
+while uci -q get wireless.@wifi-device[$idx] >/dev/null 2>&1; do
+    uci set wireless.@wifi-device[$idx].disabled='0'
+    uci set wireless.@wifi-device[$idx].country='PA'
+    uci set wireless.@wifi-device[$idx].txpower='36'
+    idx=$((idx + 1))
+done
+uci commit wireless
+exit 0
+EOF
+chmod +x package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
+
+# ==========================================
+# 7. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
+# ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/99-set-ap-mode
 #!/bin/sh
 
@@ -71,16 +115,18 @@ uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.dns='8.8.8.8 1.1.1.1'
 uci -q delete network.lan.gateway
 
-uci -q set wireless.default_radio0.isolate='1'
-uci -q set wireless.default_radio0.disassoc_low_ack='0'
-uci -q set wireless.default_radio0.ssid='promax'
-uci -q set wireless.default_radio0.encryption='none'
+if uci -q get wireless.default_radio0 >/dev/null 2>&1; then
+    uci set wireless.default_radio0.isolate='1'
+    uci set wireless.default_radio0.disassoc_low_ack='0'
+    uci set wireless.default_radio0.ssid='promax'
+    uci set wireless.default_radio0.encryption='none'
+fi
 
 if uci -q get wireless.default_radio1 >/dev/null 2>&1; then
-    uci -q set wireless.default_radio1.isolate='1'
-    uci -q set wireless.default_radio1.disassoc_low_ack='0'
-    uci -q set wireless.default_radio1.ssid='promax_5G'
-    uci -q set wireless.default_radio1.encryption='none'
+    uci set wireless.default_radio1.isolate='1'
+    uci set wireless.default_radio1.disassoc_low_ack='0'
+    uci set wireless.default_radio1.ssid='promax_5G'
+    uci set wireless.default_radio1.encryption='none'
 fi
 
 for dev in $(uci show network 2>/dev/null | grep "=device" | cut -d'.' -f2 | cut -d'=' -f1); do
@@ -97,53 +143,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
 
 # ==========================================
-# 5. ضبط الدولة والقدرة للواي فاي بشكل آمن بعد الإقلاع
-# ==========================================
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
-#!/bin/sh
-if uci -q get wireless.@wifi-device[0] >/dev/null 2>&1; then
-    uci set wireless.@wifi-device[0].disabled='0'
-    uci set wireless.@wifi-device[0].country='PA'
-    uci set wireless.@wifi-device[0].txpower='36'
-fi
-if uci -q get wireless.@wifi-device[1] >/dev/null 2>&1; then
-    uci set wireless.@wifi-device[1].disabled='0'
-    uci set wireless.@wifi-device[1].country='PA'
-    uci set wireless.@wifi-device[1].txpower='36'
-fi
-uci commit wireless
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
-
-# ==========================================
-# 6. تعطيل الخدمات غير المطلوبة في وضع AP
-# ==========================================
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
-#!/bin/sh
-/etc/init.d/firewall disable 2>/dev/null || true
-/etc/init.d/eoip disable 2>/dev/null || true
-/etc/init.d/mwan3 disable 2>/dev/null || true
-/etc/init.d/odhcpd disable 2>/dev/null || true
-/etc/init.d/dnsmasq disable 2>/dev/null || true
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
-
-# ==========================================
-# 7. ضبط مستودعات opkg على HTTP لنسخة 22.03.7
-# ==========================================
-cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
-#!/bin/sh
-if [ -f /etc/opkg/distfeeds.conf ]; then
-    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/22.03.7/|g' /etc/opkg/distfeeds.conf
-fi
-exit 0
-EOF
-chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
-
-# ==========================================
-# 10. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
+# 8. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
 # ==========================================
 MENU_SYS_JSON="feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json"
 if [ -f "$MENU_SYS_JSON" ]; then
@@ -236,7 +236,7 @@ EOF
 fi
 
 # ==========================================
-# 11. تخصيص معلومات النظام في 10_system.js
+# 9. تخصيص معلومات النظام في 10_system.js
 # ==========================================
 SYS_INCLUDE_JS=$(find feeds/luci -path "*/view/status/include/10_system.js" 2>/dev/null | head -n 1)
 if [ -n "$SYS_INCLUDE_JS" ] && [ -f "$SYS_INCLUDE_JS" ]; then
@@ -304,7 +304,7 @@ EOF
 fi
 
 # ==========================================
-# 12. تبسيط صفحة Backup / Flash Firmware وإبقاء Restore و Flash image فقط
+# 10. تبسيط صفحة Backup / Flash Firmware وإبقاء Restore و Flash image فقط
 # ==========================================
 FLASH_JS=$(find feeds/luci -path "*/view/system/flash.js" 2>/dev/null | head -n 1)
 if [ -n "$FLASH_JS" ] && [ -f "$FLASH_JS" ]; then
@@ -518,7 +518,7 @@ EOF
 fi
 
 # ==========================================
-# 13. دمج إضافة quicksetup_backup.tar.gz بأمان
+# 11. دمج إضافة quicksetup_backup.tar.gz بأمان
 # ==========================================
 mkdir -p package/base-files/files
 if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
