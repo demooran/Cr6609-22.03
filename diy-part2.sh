@@ -35,24 +35,15 @@ EOF
 fi
 
 # ==========================================
-# 2. فحص وتوليد باتش mt76 / mt7915 بناءً على مصدر النسخة
+# 2. تطبيق باتش mt76 / mt7915 إذا كان موجوداً
 # ==========================================
 MT76_DIR="package/kernel/mt76"
 MT76_PATCH_DIR="$MT76_DIR/patches"
 if [ -d "$MT76_DIR" ]; then
     mkdir -p "$MT76_PATCH_DIR"
-
     if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" ]; then
         cp -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" "$MT76_PATCH_DIR/999-mt76-txpower.patch"
         echo "✅ تم نسخ 999-mt76-txpower.patch إلى $MT76_PATCH_DIR"
-    fi
-
-    MT76_SRC_DIR=$(find build_dir -maxdepth 4 -type d -name "mt76-*" 2>/dev/null | head -n 1)
-    if [ -n "$MT76_SRC_DIR" ] && [ -d "$MT76_SRC_DIR" ]; then
-        echo "=== [MT76 SRC] $MT76_SRC_DIR ==="
-        grep -rnE "txpower|max_txpower|set_tx_sar_pwr|init_txpower|sku" "$MT76_SRC_DIR/mt7915" "$MT76_SRC_DIR/tx.c" "$MT76_SRC_DIR/mac80211.c" 2>/dev/null | head -n 80 || true
-    else
-        echo "ℹ️ مصدر mt76 لم يُفك بعد في build_dir؛ سيتم فحصه أثناء تجميع الحزمة."
     fi
 fi
 
