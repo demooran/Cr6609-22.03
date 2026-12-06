@@ -144,6 +144,9 @@ while uci -q get wireless.@wifi-device[$idx] >/dev/null 2>&1; do
     uci set wireless.@wifi-device[$idx].txpower='36'
     idx=$((idx + 1))
 done
+if uci -q get wireless.radio1 >/dev/null 2>&1; then
+    uci set wireless.radio1.htmode='HE80'
+fi
 uci commit wireless
 exit 0
 EOF
