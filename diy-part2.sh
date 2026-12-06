@@ -35,26 +35,15 @@ EOF
 fi
 
 # ==========================================
-# 2. فحص مصدر mt76 وتطبيق باتش mt76 / mt7915 إذا كان موجوداً
+# 2. تطبيق باتش mt76 / mt7915 إذا كان موجوداً
 # ==========================================
 MT76_DIR="package/kernel/mt76"
 MT76_PATCH_DIR="$MT76_DIR/patches"
 if [ -d "$MT76_DIR" ]; then
     mkdir -p "$MT76_PATCH_DIR"
-
     if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" ]; then
         cp -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" "$MT76_PATCH_DIR/999-mt76-txpower.patch"
         echo "✅ تم نسخ 999-mt76-txpower.patch إلى $MT76_PATCH_DIR"
-    fi
-
-    make package/kernel/mt76/prepare -j"$(nproc 2>/dev/null || echo 2)" >/dev/null 2>&1 || true
-    MT76_SRC=$(find build_dir -maxdepth 4 -type d -name "mt76-*" 2>/dev/null | head -n 1)
-    echo "=== MT76_SRC: $MT76_SRC ==="
-    if [ -n "$MT76_SRC" ] && [ -d "$MT76_SRC" ]; then
-        grep -rnE "txpower|max_txpower|tx_power|pwr_limit|target_power|set_tx_sar_pwr|init_txpower|sku" \
-            "$MT76_SRC/mt7915" "$MT76_SRC/tx.c" "$MT76_SRC/mac80211.c" 2>/dev/null | head -n 140 || true
-    else
-        echo "ℹ️ تعذر العثور على مجلد مصدر mt76 بعد prepare."
     fi
 fi
 
