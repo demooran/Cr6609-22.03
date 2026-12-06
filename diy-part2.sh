@@ -35,14 +35,31 @@ EOF
 fi
 
 # ==========================================
-# 2. تعيين اسم الجهاز (Hostname)
+# 2. إضافة باتش مخصص لـ mt76 / mt7915 بأمان
+# ==========================================
+MT76_DIR="package/kernel/mt76"
+MT76_PATCH_DIR="$MT76_DIR/patches"
+if [ -d "$MT76_DIR" ]; then
+    mkdir -p "$MT76_PATCH_DIR"
+    echo "🔍 فحص مراجع txpower داخل $MT76_DIR ..."
+    grep -rnE "txpower|max_txpower|MT7915_SKU" "$MT76_DIR" 2>/dev/null | head -n 25 || true
+
+    # إذا كان هناك باتش جاهز مسبقاً في مستودع العمل، يتم نسخه مباشرة إلى patches
+    if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" ]; then
+        cp -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" "$MT76_PATCH_DIR/999-mt76-txpower.patch"
+        echo "✅ تم نسخ 999-mt76-txpower.patch إلى $MT76_PATCH_DIR"
+    fi
+fi
+
+# ==========================================
+# 3. تعيين اسم الجهاز (Hostname)
 # ==========================================
 if [ -f package/base-files/files/bin/config_generate ]; then
     sed -i 's/OpenWrt/PROMAX/g; s/ImmortalWrt/PROMAX/g' package/base-files/files/bin/config_generate
 fi
 
 # ==========================================
-# 3. تفعيل الراديو افتراضياً في mac80211.sh
+# 4. تفعيل الراديو افتراضياً في mac80211.sh
 # ==========================================
 WIFI_FILE="package/kernel/mac80211/files/lib/wifi/mac80211.sh"
 if [ -f "$WIFI_FILE" ]; then
@@ -50,7 +67,7 @@ if [ -f "$WIFI_FILE" ]; then
 fi
 
 # ==========================================
-# 4. ضبط مستودعات opkg على HTTP لنسخة 22.03.7
+# 5. ضبط مستودعات opkg على HTTP لنسخة 22.03.7
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
@@ -63,7 +80,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 
 # ==========================================
-# 5. تعطيل الخدمات غير المطلوبة في وضع AP
+# 6. تعطيل الخدمات غير المطلوبة في وضع AP
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
 #!/bin/sh
@@ -78,7 +95,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
 
 # ==========================================
-# 6. ضبط الدولة والقدرة والراديو للواي فاي
+# 7. ضبط الدولة والقدرة والراديو للواي فاي
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
 #!/bin/sh
@@ -95,7 +112,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
 
 # ==========================================
-# 7. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
+# 8. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/99-set-ap-mode
 #!/bin/sh
@@ -143,7 +160,7 @@ EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
 
 # ==========================================
-# 8. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
+# 9. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
 # ==========================================
 MENU_SYS_JSON="feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json"
 if [ -f "$MENU_SYS_JSON" ]; then
@@ -236,7 +253,7 @@ EOF
 fi
 
 # ==========================================
-# 9. تخصيص معلومات النظام في 10_system.js
+# 10. تخصيص معلومات النظام في 10_system.js
 # ==========================================
 SYS_INCLUDE_JS=$(find feeds/luci -path "*/view/status/include/10_system.js" 2>/dev/null | head -n 1)
 if [ -n "$SYS_INCLUDE_JS" ] && [ -f "$SYS_INCLUDE_JS" ]; then
@@ -304,7 +321,7 @@ EOF
 fi
 
 # ==========================================
-# 10. تبسيط صفحة Backup / Flash Firmware وإبقاء Restore و Flash image فقط
+# 11. تبسيط صفحة Backup / Flash Firmware وإبقاء Restore و Flash image فقط
 # ==========================================
 FLASH_JS=$(find feeds/luci -path "*/view/system/flash.js" 2>/dev/null | head -n 1)
 if [ -n "$FLASH_JS" ] && [ -f "$FLASH_JS" ]; then
@@ -518,7 +535,7 @@ EOF
 fi
 
 # ==========================================
-# 11. دمج إضافة quicksetup_backup.tar.gz بأمان
+# 12. دمج إضافة quicksetup_backup.tar.gz بأمان
 # ==========================================
 mkdir -p package/base-files/files
 if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
