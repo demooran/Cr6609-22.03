@@ -35,15 +35,43 @@ EOF
 fi
 
 # ==========================================
-# 2. تطبيق باتش mt76 / mt7915 إذا كان موجوداً
+# 2. توليد وتطبيق باتش mt76 / mt7915 بدقة من المصدر الفعلي
 # ==========================================
 MT76_DIR="package/kernel/mt76"
 MT76_PATCH_DIR="$MT76_DIR/patches"
 if [ -d "$MT76_DIR" ]; then
     mkdir -p "$MT76_PATCH_DIR"
-    if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" ]; then
-        cp -f "$GITHUB_WORKSPACE/999-mt76-txpower.patch" "$MT76_PATCH_DIR/999-mt76-txpower.patch"
-        echo "✅ تم نسخ 999-mt76-txpower.patch إلى $MT76_PATCH_DIR"
+    rm -f "$MT76_PATCH_DIR/999-mt76-txpower.patch"
+
+    make package/kernel/mt76/prepare -j"$(nproc 2>/dev/null || echo 2)" >/dev/null 2>&1 || true
+    MT76_SRC=$(find build_dir -maxdepth 4 -type d -name "mt76-*" 2>/dev/null | head -n 1)
+
+    if [ -n "$MT76_SRC" ] && [ -f "$MT76_SRC/mt7915/init.c" ]; then
+        cp -f "$MT76_SRC/mt7915/init.c" "$MT76_SRC/mt7915/init.c.orig"
+        python3 - <<PY
+path = "$MT76_SRC/mt7915/init.c"
+with open(path, "r", encoding="utf-8", errors="ignore") as f:
+    content = f.read()
+
+target = "\t\ttarget_power = mt76_get_rate_power_limits(phy->mt76, chan,\n\t\t\t\t\t\t\ttarget_power);"
+replacement = target + "\n\t\ttarget_power = max_t(u32, target_power, 76);"
+
+if target in content and "max_t(u32, target_power, 76)" not in content:
+    content = content.replace(target, replacement, 1)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+PY
+        (cd "$MT76_SRC" && diff -u mt7915/init.c.orig mt7915/init.c \
+            | sed 's|--- mt7915/init.c.orig|--- a/mt7915/init.c|; s|+++ mt7915/init.c|+++ b/mt7915/init.c|') \
+            > "$MT76_PATCH_DIR/999-mt76-txpower.patch" || true
+        rm -f "$MT76_SRC/mt7915/init.c.orig"
+
+        if [ -s "$MT76_PATCH_DIR/999-mt76-txpower.patch" ]; then
+            echo "✅ تم توليد 999-mt76-txpower.patch بنجاح:"
+            cat "$MT76_PATCH_DIR/999-mt76-txpower.patch"
+        else
+            echo "⚠️ تعذر مطابقة السطر في mt7915/init.c لتوليد الباتش."
+        fi
     fi
 fi
 
