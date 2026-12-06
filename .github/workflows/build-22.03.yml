@@ -68,8 +68,9 @@ jobs:
         path: |
           /workdir/openwrt/dl
           /workdir/ccache
-        key: openwrt-23.05-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
+        key: openwrt-23.05-cr6609-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
         restore-keys: |
+          openwrt-23.05-cr6609-ramips-mt7621-
           openwrt-23.05-ramips-mt7621-
           openwrt-23.05-
 
@@ -173,7 +174,7 @@ jobs:
       if: steps.organize.outputs.status == 'success'
       uses: actions/upload-artifact@v4
       with:
-        name: openwrt-simax1800t-firmware-${{ env.FILE_DATE || 'build' }}
+        name: openwrt-cr6609-firmware-${{ env.FILE_DATE || 'build' }}
         path: |
           /workdir/openwrt/bin/targets/*/*/*.bin
           /workdir/openwrt/bin/targets/*/*/*.img*
@@ -210,12 +211,12 @@ jobs:
         fi
 
         TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
-        TAG_NAME="simax1800t-${TIMESTAMP}"
-        RELEASE_TITLE="OpenWrt 23.05 SIM SIMAX1800T (${TIMESTAMP})"
+        TAG_NAME="cr6609-${TIMESTAMP}"
+        RELEASE_TITLE="OpenWrt 23.05 Xiaomi CR6609 (${TIMESTAMP})"
 
         if gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
           --title "$RELEASE_TITLE" \
-          --notes "Automated OpenWrt 23.05 firmware build for SIM SIMAX1800T."; then
+          --notes "Automated OpenWrt 23.05 firmware build for Xiaomi CR6609."; then
           echo "✅ تم رفع الفيرموير إلى GitHub Releases بنجاح تحت الوسم: $TAG_NAME"
         else
           echo "⚠️ تعذر إنشاء Release عبر gh، لكن الملفات محفوظة في Artifacts ضمن هذا التشغيل."
