@@ -576,14 +576,23 @@ EOF
 fi
 
 # ==========================================
-# 12. دمج إضافة quicksetup_backup.tar.gz بأمان
+# 12. دمج إضافة vlanwizard_full_backup.tar.gz بأمان
 # ==========================================
 mkdir -p package/base-files/files
-if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" ]; then
-    tar -xzf "$GITHUB_WORKSPACE/quicksetup_backup.tar.gz" -C package/base-files/files/
+VW_ARCHIVE=""
+if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/vlanwizard_full_backup.tar.gz" ]; then
+    VW_ARCHIVE="$GITHUB_WORKSPACE/vlanwizard_full_backup.tar.gz"
+elif [ -f "vlanwizard_full_backup.tar.gz" ]; then
+    VW_ARCHIVE="vlanwizard_full_backup.tar.gz"
+fi
+
+if [ -n "$VW_ARCHIVE" ]; then
+    tar -xzf "$VW_ARCHIVE" -C package/base-files/files/
     rm -f package/base-files/files/www/luci-static/argon/img/argon.svg
     chmod +x package/base-files/files/etc/init.d/wizard 2>/dev/null || true
     chmod +x package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
+    chmod +x package/base-files/files/usr/sbin/vlanwizard* 2>/dev/null || true
+    sed -i 's/\r//g' package/base-files/files/etc/config/wizard 2>/dev/null || true
     sed -i 's/\r//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
 
     cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-enable-quicksetup
@@ -597,5 +606,7 @@ rm -rf /tmp/luci-indexcache /tmp/luci-modulecache
 exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/94-enable-quicksetup
-    echo "✅ تم دمج quicksetup_backup.tar.gz بنجاح."
+    echo "✅ تم دمج vlanwizard_full_backup.tar.gz بنجاح."
+else
+    echo "⚠️ لم يتم العثور على vlanwizard_full_backup.tar.gz"
 fi
