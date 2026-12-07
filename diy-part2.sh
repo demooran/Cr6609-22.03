@@ -576,7 +576,7 @@ EOF
 fi
 
 # ==========================================
-# 12. دمج إضافة vlanwizard_full_backup.tar.gz بأمان
+# 12. دمج إضافة vlanwizard_full_backup.tar.gz بأمان وضبط الصلاحيات
 # ==========================================
 mkdir -p package/base-files/files
 VW_ARCHIVE=""
@@ -595,18 +595,38 @@ if [ -n "$VW_ARCHIVE" ]; then
     sed -i 's/\r//g' package/base-files/files/etc/config/wizard 2>/dev/null || true
     sed -i 's/\r//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
 
+    if [ -d package/base-files/files/www/luci-static/resources/view/vlanwizard ]; then
+        chmod -R 0755 package/base-files/files/www/luci-static/resources/view/vlanwizard 2>/dev/null || true
+        find package/base-files/files/www/luci-static/resources/view/vlanwizard -type f -exec chmod 0644 {} + 2>/dev/null || true
+    fi
+
     cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-enable-quicksetup
 #!/bin/sh
+if [ -d /www/luci-static/resources/view/vlanwizard ]; then
+    chmod -R 0755 /www/luci-static/resources/view/vlanwizard 2>/dev/null || true
+    find /www/luci-static/resources/view/vlanwizard -type f -exec chmod 0644 {} + 2>/dev/null || true
+fi
 if [ -x /etc/init.d/wizard ]; then
     /etc/init.d/wizard enable 2>/dev/null || true
     /etc/init.d/wizard start 2>/dev/null || true
 fi
 [ -f /usr/sbin/quicksetup-apply ] && chmod +x /usr/sbin/quicksetup-apply 2>/dev/null || true
-rm -rf /tmp/luci-indexcache /tmp/luci-modulecache
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
+/etc/init.d/uhttpd restart >/dev/null 2>&1 || true
 exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/94-enable-quicksetup
-    echo "✅ تم دمج vlanwizard_full_backup.tar.gz بنجاح."
+    echo "✅ تم دمج vlanwizard_full_backup.tar.gz وضبط الصلاحيات بنجاح."
 else
     echo "⚠️ لم يتم العثور على vlanwizard_full_backup.tar.gz"
 fi
+
+# ==========================================
+# 13. تعطيل IPv6 بالكامل على مستوى النواة
+# ==========================================
+mkdir -p package/base-files/files/etc
+cat << 'EOF' >> package/base-files/files/etc/sysctl.conf
+net.ipv6.conf.all.disable_ipv6=1
+net.ipv6.conf.default.disable_ipv6=1
+net.ipv6.conf.lo.disable_ipv6=1
+EOF
