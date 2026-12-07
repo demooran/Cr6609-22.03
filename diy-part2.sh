@@ -4,6 +4,10 @@
 # Description: OpenWrt DIY script part 2 (After Update feeds)
 #
 
+echo "=========================================="
+echo "▶ بدء تنفيذ diy-part2.sh (Apply custom)"
+echo "=========================================="
+
 # ==========================================
 # 1. توحيد حزمة wpad-mesh-wolfssl و lldpd قبل ضبط الإعدادات
 # ==========================================
@@ -31,12 +35,65 @@ CONFIG_PACKAGE_lldpd=y
 CONFIG_PACKAGE_luci-app-lldpd=y
 EOF
     make defconfig >/dev/null 2>&1 || true
-    echo "✅ تم توحيد wpad-mesh-wolfssl و lldpd بنجاح."
+    echo "✅ [1] تم توحيد wpad-mesh-wolfssl و lldpd بنجاح."
+    grep -E "CONFIG_PACKAGE_(wpad-mesh-wolfssl|lldpd|luci-app-lldpd)=" .config || true
 fi
 
 # ==========================================
-# 2. توليد وتطبيق باتش mt76 / mt7915 بدقة من المصدر الفعلي
+# 2. رفع سقف القدرة إلى 40 dBm في wireless-regdb و mt76
 # ==========================================
+REGDB_DIR="package/firmware/wireless-regdb"
+if [ -d "$REGDB_DIR" ]; then
+    mkdir -p "$REGDB_DIR/patches"
+    rm -f "$REGDB_DIR/patches/999-pa-40dbm.patch"
+
+    make package/firmware/wireless-regdb/prepare -j"$(nproc 2>/dev/null || echo 2)" >/dev/null 2>&1 || true
+    REGDB_SRC=$(find build_dir -maxdepth 4 -type d -name "wireless-regdb-*" 2>/dev/null | head -n 1)
+
+    if [ -n "$REGDB_SRC" ] && [ -f "$REGDB_SRC/db.txt" ]; then
+        cp -f "$REGDB_SRC/db.txt" "$REGDB_SRC/db.txt.orig"
+        python3 - <<PY
+import re
+
+path = "$REGDB_SRC/db.txt"
+with open(path, "r", encoding="utf-8", errors="ignore") as f:
+    text = f.read()
+
+new_pa = """country PA: DFS-FCC
+\t(2402 - 2482 @ 40), (40)
+\t(5170 - 5250 @ 80), (40), AUTO-BW
+\t(5250 - 5330 @ 80), (40), DFS, AUTO-BW
+\t(5490 - 5730 @ 160), (40), DFS
+\t(5735 - 5835 @ 80), (40)
+"""
+
+pattern = r"country PA:.*?(?=\ncountry |\Z)"
+if re.search(pattern, text, flags=re.S):
+    text = re.sub(pattern, new_pa.strip() + "\n", text, flags=re.S)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("✔ تم تحديث قسم دولة PA في db.txt إلى 40 dBm.")
+else:
+    print("⚠ لم يتم العثور على قسم country PA: في db.txt.")
+PY
+        (cd "$REGDB_SRC" && diff -u db.txt.orig db.txt \
+            | sed 's|--- db.txt.orig|--- a/db.txt|; s|+++ db.txt|+++ b/db.txt|') \
+            > "$REGDB_DIR/patches/999-pa-40dbm.patch" || true
+        rm -f "$REGDB_SRC/db.txt.orig"
+
+        if [ -s "$REGDB_DIR/patches/999-pa-40dbm.patch" ]; then
+            echo "✅ [2A] تم توليد 999-pa-40dbm.patch بنجاح:"
+            cat "$REGDB_DIR/patches/999-pa-40dbm.patch"
+        else
+            echo "⚠️ [2A] تعذر توليد 999-pa-40dbm.patch."
+        fi
+    else
+        echo "⚠️ [2A] لم يتم العثور على مصدر wireless-regdb أو db.txt."
+    fi
+else
+    echo "⚠️ [2A] المجلد $REGDB_DIR غير موجود."
+fi
+
 MT76_DIR="package/kernel/mt76"
 MT76_PATCH_DIR="$MT76_DIR/patches"
 if [ -d "$MT76_DIR" ]; then
@@ -60,19 +117,22 @@ for line in lines:
         indent = line[:len(line) - len(line.lstrip())]
         new_lines.append(line)
         if ");" in line:
-            new_lines.append(f"{indent}target_power = max_t(u32, target_power, 80);\n")
+            new_lines.append(f"{indent}target_power = max(target_power, 80);\n")
             inserted = True
         continue
 
     new_lines.append(line)
     if not inserted and any("mt76_get_rate_power_limits(" in prev for prev in new_lines[-3:]) and ");" in line:
         indent = line[:len(line) - len(line.lstrip())]
-        new_lines.append(f"{indent}target_power = max_t(u32, target_power, 80);\n")
+        new_lines.append(f"{indent}target_power = max(target_power, 80);\n")
         inserted = True
 
 if inserted:
     with open(path, "w", encoding="utf-8") as f:
         f.writelines(new_lines)
+    print("✔ تم إضافة target_power = max(target_power, 80); في mt7915/init.c.")
+else:
+    print("⚠ لم يتم العثور على موضع الإدراج في mt7915/init.c.")
 PY
         (cd "$MT76_SRC" && diff -u mt7915/init.c.orig mt7915/init.c \
             | sed 's|--- mt7915/init.c.orig|--- a/mt7915/init.c|; s|+++ mt7915/init.c|+++ b/mt7915/init.c|') \
@@ -80,13 +140,16 @@ PY
         rm -f "$MT76_SRC/mt7915/init.c.orig"
 
         if [ -s "$MT76_PATCH_DIR/999-mt76-txpower.patch" ]; then
-            echo "✅ تم توليد 999-mt76-txpower.patch بنجاح:"
+            echo "✅ [2B] تم توليد 999-mt76-txpower.patch بنجاح:"
             cat "$MT76_PATCH_DIR/999-mt76-txpower.patch"
         else
-            echo "⚠️ تعذر توليد الباتش، جاري طباعة الأسطر حول mt76_get_rate_power_limits:"
-            grep -n -C 5 "mt76_get_rate_power_limits" "$MT76_SRC/mt7915/init.c" || true
+            echo "⚠️ [2B] تعذر توليد 999-mt76-txpower.patch."
         fi
+    else
+        echo "⚠️ [2B] لم يتم العثور على مصدر mt76 أو mt7915/init.c."
     fi
+else
+    echo "⚠️ [2B] المجلد $MT76_DIR غير موجود."
 fi
 
 # ==========================================
@@ -94,6 +157,8 @@ fi
 # ==========================================
 if [ -f package/base-files/files/bin/config_generate ]; then
     sed -i 's/OpenWrt/PROMAX/g; s/ImmortalWrt/PROMAX/g' package/base-files/files/bin/config_generate
+    echo "✅ [3] تم تعيين Hostname إلى PROMAX في config_generate."
+    grep -n "hostname" package/base-files/files/bin/config_generate | head -n 5 || true
 fi
 
 # ==========================================
@@ -102,6 +167,7 @@ fi
 WIFI_FILE="package/kernel/mac80211/files/lib/wifi/mac80211.sh"
 if [ -f "$WIFI_FILE" ]; then
     sed -i 's/disabled=1/disabled=0/g' "$WIFI_FILE"
+    echo "✅ [4] تم ضبط mac80211.sh على تفعيل الراديو افتراضياً."
 fi
 
 # ==========================================
@@ -116,6 +182,7 @@ fi
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
+echo "✅ [5] تم إنشاء 96-fix-opkg-http."
 
 # ==========================================
 # 6. تعطيل الخدمات غير المطلوبة في وضع AP
@@ -131,9 +198,10 @@ done
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
+echo "✅ [6] تم إنشاء 97-disable-router-services."
 
 # ==========================================
-# 7. ضبط الدولة والقدرة والراديو للواي فاي
+# 7. ضبط الدولة والقدرة (40 dBm) والراديو للواي فاي
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
 #!/bin/sh
@@ -141,7 +209,7 @@ idx=0
 while uci -q get wireless.@wifi-device[$idx] >/dev/null 2>&1; do
     uci set wireless.@wifi-device[$idx].disabled='0'
     uci set wireless.@wifi-device[$idx].country='PA'
-    uci set wireless.@wifi-device[$idx].txpower='36'
+    uci set wireless.@wifi-device[$idx].txpower='40'
     idx=$((idx + 1))
 done
 if uci -q get wireless.radio1 >/dev/null 2>&1; then
@@ -151,6 +219,7 @@ uci commit wireless
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
+echo "✅ [7] تم إنشاء 98-fix-wifi-country-power بقيمة txpower='40' و country='PA'."
 
 # ==========================================
 # 8. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
@@ -199,6 +268,7 @@ uci commit wireless
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
+echo "✅ [8] تم إنشاء 99-set-ap-mode."
 
 # ==========================================
 # 9. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
@@ -220,14 +290,14 @@ if [ -f "$MENU_SYS_JSON" ]; then
     ' "$MENU_SYS_JSON" > "$MENU_SYS_JSON.tmp" && mv "$MENU_SYS_JSON.tmp" "$MENU_SYS_JSON"
 
     sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_SYS_JSON" 2>/dev/null || true
-    echo "✅ تم حذف تبويبات SSH و SSH-Keys و HTTP(S) Access من قائمة LuCI."
+    echo "✅ [9A] تم حذف تبويبات SSH و SSH-Keys و HTTP(S) Access من قائمة LuCI."
 fi
 
 for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*.json" 2>/dev/null); do
     case "$(basename "$MENU_FILE")" in
         *argon*config*.json|*opkg*.json|*packages*.json)
             rm -f "$MENU_FILE"
-            echo "✅ تم حذف ملف قائمة: $MENU_FILE"
+            echo "✅ [9B] تم حذف ملف قائمة: $MENU_FILE"
             continue
             ;;
     esac
@@ -247,7 +317,7 @@ for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*
         ' "$MENU_FILE" > "$MENU_FILE.tmp" && mv "$MENU_FILE.tmp" "$MENU_FILE"
 
         sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_FILE" 2>/dev/null || true
-        echo "✅ تم إخفاء العناصر المستهدفة من: $MENU_FILE"
+        echo "✅ [9B] تم إخفاء العناصر المستهدفة من: $MENU_FILE"
     fi
 done
 
@@ -359,6 +429,7 @@ return baseclass.extend({
 	}
 });
 EOF
+    echo "✅ [10] تم تخصيص 10_system.js بالوسم PROMAX-wifi-772020344."
 fi
 
 # ==========================================
@@ -573,6 +644,7 @@ return view.extend({
 	handleReset: null
 });
 EOF
+    echo "✅ [11] تم تبسيط صفحة flash.js."
 fi
 
 # ==========================================
@@ -616,9 +688,10 @@ rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
 exit 0
 EOF
     chmod +x package/base-files/files/etc/uci-defaults/94-enable-quicksetup
-    echo "✅ تم دمج vlanwizard_full_backup.tar.gz وضبط الصلاحيات بنجاح."
+    echo "✅ [12] تم دمج vlanwizard_full_backup.tar.gz وضبط الصلاحيات بنجاح."
+    ls -la package/base-files/files/www/luci-static/resources/view/vlanwizard 2>/dev/null || true
 else
-    echo "⚠️ لم يتم العثور على vlanwizard_full_backup.tar.gz"
+    echo "⚠️ [12] لم يتم العثور على vlanwizard_full_backup.tar.gz"
 fi
 
 # ==========================================
@@ -630,3 +703,9 @@ net.ipv6.conf.all.disable_ipv6=1
 net.ipv6.conf.default.disable_ipv6=1
 net.ipv6.conf.lo.disable_ipv6=1
 EOF
+echo "✅ [13] تم إضافة قواعد تعطيل IPv6 إلى sysctl.conf:"
+tail -n 3 package/base-files/files/etc/sysctl.conf || true
+
+echo "=========================================="
+echo "🏁 انتهى تنفيذ diy-part2.sh بنجاح"
+echo "=========================================="
