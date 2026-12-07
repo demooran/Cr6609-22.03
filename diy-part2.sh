@@ -60,14 +60,14 @@ for line in lines:
         indent = line[:len(line) - len(line.lstrip())]
         new_lines.append(line)
         if ");" in line:
-            new_lines.append(f"{indent}target_power = max_t(u32, target_power, 76);\n")
+            new_lines.append(f"{indent}target_power = max_t(u32, target_power, 80);\n")
             inserted = True
         continue
 
     new_lines.append(line)
     if not inserted and any("mt76_get_rate_power_limits(" in prev for prev in new_lines[-3:]) and ");" in line:
         indent = line[:len(line) - len(line.lstrip())]
-        new_lines.append(f"{indent}target_power = max_t(u32, target_power, 76);\n")
+        new_lines.append(f"{indent}target_power = max_t(u32, target_power, 80);\n")
         inserted = True
 
 if inserted:
