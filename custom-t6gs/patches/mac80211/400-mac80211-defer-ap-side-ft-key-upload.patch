@@ -172,7 +172,7 @@ Signed-off-by: Andrea Covelli <andcov23@gmail.com>
  			       unsigned long del_links_mask,
 --- a/net/mac80211/sta_info.c
 +++ b/net/mac80211/sta_info.c
-@@ -1424,6 +1424,8 @@ static int _sta_info_move_state(struct s
+@@ -2280,6 +2280,8 @@ static int _sta_info_move_state(struct s
  				if (!sta->sta.support_p2p_ps)
  					ieee80211_recalc_p2p_go_ps_allowed(sta->sdata);
  			}
@@ -181,12 +181,10 @@ Signed-off-by: Andrea Covelli <andcov23@gmail.com>
  		} else if (sta->sta_state == IEEE80211_STA_AUTHORIZED) {
  			ieee80211_vif_dec_num_mcast(sta->sdata);
  			clear_bit(WLAN_STA_AUTHORIZED, &sta->_flags);
-@@ -1455,6 +1457,8 @@ static int _sta_info_move_state(struct s
+@@ -2315,6 +2317,8 @@ static int _sta_info_move_state(struct s
  			set_bit(WLAN_STA_AUTHORIZED, &sta->_flags);
  			ieee80211_check_fast_xmit(sta);
  			ieee80211_check_fast_rx(sta);
 +			/* Extra retry if the ASSOC-time AP key upload was too early. */
 +			ieee80211_upload_deferred_ap_sta_keys(sta);
  		}
- 		if (sta->sdata->vif.type == NL80211_IFTYPE_AP_VLAN ||
- 		    sta->sdata->vif.type == NL80211_IFTYPE_AP)
