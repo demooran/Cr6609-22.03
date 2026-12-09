@@ -706,6 +706,54 @@ EOF
 echo "✅ [13] تم إضافة قواعد تعطيل IPv6 إلى sysctl.conf:"
 tail -n 3 package/base-files/files/etc/sysctl.conf || true
 
+# ==========================================
+# 14. دمج حزمة luci-mod-dashboard_promax.ipk (PROMAX-STATUS)
+# ==========================================
+IPK_FILE=""
+if [ -n "$GITHUB_WORKSPACE" ] && [ -f "$GITHUB_WORKSPACE/luci-mod-dashboard_promax.ipk" ]; then
+    IPK_FILE="$GITHUB_WORKSPACE/luci-mod-dashboard_promax.ipk"
+elif [ -f "luci-mod-dashboard_promax.ipk" ]; then
+    IPK_FILE="luci-mod-dashboard_promax.ipk"
+fi
+
+if [ -n "$IPK_FILE" ] && [ -f "$IPK_FILE" ]; then
+    echo "✅ [14] تم العثور على الإضافة: $IPK_FILE"
+    TMP_IPK_DIR=$(mktemp -d)
+    tar -xzf "$IPK_FILE" -C "$TMP_IPK_DIR" 2>/dev/null || ar p "$IPK_FILE" data.tar.gz > "$TMP_IPK_DIR/data.tar.gz" 2>/dev/null || true
+
+    if [ -f "$TMP_IPK_DIR/data.tar.gz" ]; then
+        tar -xzf "$TMP_IPK_DIR/data.tar.gz" -C package/base-files/files/
+        echo "✔ تم فك data.tar.gz داخل package/base-files/files/"
+    elif [ -f "$TMP_IPK_DIR/data.tar.xz" ]; then
+        tar -xJf "$TMP_IPK_DIR/data.tar.xz" -C package/base-files/files/
+        echo "✔ تم فك data.tar.xz داخل package/base-files/files/"
+    fi
+
+    if [ -d package/base-files/files/www ]; then
+        find package/base-files/files/www -type d -exec chmod 0755 {} + 2>/dev/null || true
+        find package/base-files/files/www -type f -exec chmod 0644 {} + 2>/dev/null || true
+    fi
+    if [ -d package/base-files/files/usr/share/rpcd/acl.d ]; then
+        chmod 0755 package/base-files/files/usr/share/rpcd/acl.d 2>/dev/null || true
+        chmod 0644 package/base-files/files/usr/share/rpcd/acl.d/* 2>/dev/null || true
+    fi
+    if [ -d package/base-files/files/usr/share/luci/menu.d ]; then
+        chmod 0755 package/base-files/files/usr/share/luci/menu.d 2>/dev/null || true
+        chmod 0644 package/base-files/files/usr/share/luci/menu.d/* 2>/dev/null || true
+    fi
+    if [ -d package/base-files/files/etc/init.d ]; then
+        chmod 0755 package/base-files/files/etc/init.d/* 2>/dev/null || true
+    fi
+    if [ -d package/base-files/files/usr/sbin ]; then
+        chmod 0755 package/base-files/files/usr/sbin/* 2>/dev/null || true
+    fi
+
+    rm -rf "$TMP_IPK_DIR" package/base-files/files/tmp/luci-indexcache* package/base-files/files/tmp/luci-modulecache 2>/dev/null || true
+    echo "✅ [14] تم دمج PROMAX-STATUS وضبط الصلاحيات بنجاح."
+else
+    echo "⚠️ [14] لم يتم العثور على luci-mod-dashboard_promax.ipk في جذر المستودع."
+fi
+
 echo "=========================================="
 echo "🏁 انتهى تنفيذ diy-part2.sh بنجاح"
 echo "=========================================="
