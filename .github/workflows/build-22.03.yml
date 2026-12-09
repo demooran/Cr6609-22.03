@@ -68,8 +68,9 @@ jobs:
         path: |
           /workdir/openwrt/dl
           /workdir/ccache
-        key: openwrt-23.05-cr6609-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
+        key: openwrt-23.05-multi-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
         restore-keys: |
+          openwrt-23.05-multi-ramips-mt7621-
           openwrt-23.05-cr6609-ramips-mt7621-
           openwrt-23.05-ramips-mt7621-
           openwrt-23.05-
@@ -95,12 +96,12 @@ jobs:
     - name: Apply custom modifications (diy-part2.sh)
       run: |
         cd openwrt
-        chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
+        chmod +x "$DIY_P2_SH"
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
         rm -rf tmp/.packageinfo staging_dir/target-*/root-* build_dir/target-*/root-*
         make defconfig
         echo "======= Verify target device, wpad & theme config ======="
-        grep -E "CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon" .config || true
+        grep -E "CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_|CONFIG_TARGET_ramips_mt7621_DEVICE_|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon" .config || true
         echo "======= Actual modified config ======="
         ./scripts/diffconfig.sh
 
@@ -174,7 +175,7 @@ jobs:
       if: steps.organize.outputs.status == 'success'
       uses: actions/upload-artifact@v4
       with:
-        name: openwrt-cr6609-firmware-${{ env.FILE_DATE || 'build' }}
+        name: openwrt-multi-firmware-${{ env.FILE_DATE || 'build' }}
         path: |
           /workdir/openwrt/bin/targets/*/*/*.bin
           /workdir/openwrt/bin/targets/*/*/*.img*
@@ -211,12 +212,12 @@ jobs:
         fi
 
         TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
-        TAG_NAME="cr6609-${TIMESTAMP}"
-        RELEASE_TITLE="OpenWrt 23.05 Xiaomi CR6609 (${TIMESTAMP})"
+        TAG_NAME="promax-multi-${TIMESTAMP}"
+        RELEASE_TITLE="OpenWrt 23.05 PROMAX Multi-Profile (${TIMESTAMP})"
 
         if gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
           --title "$RELEASE_TITLE" \
-          --notes "Automated OpenWrt 23.05 firmware build for Xiaomi CR6609."; then
+          --notes "Automated OpenWrt 23.05 Multi-Profile firmware build (CR6609 / ZTE E8820V2 / SIMAX1800T) with PROMAX-STATUS."; then
           echo "✅ تم رفع الفيرموير إلى GitHub Releases بنجاح تحت الوسم: $TAG_NAME"
         else
           echo "⚠️ تعذر إنشاء Release عبر gh، لكن الملفات محفوظة في Artifacts ضمن هذا التشغيل."
