@@ -218,7 +218,7 @@ jobs:
 
         if gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
           --title "$RELEASE_TITLE" \
-          --notes "Automated OpenWrt 23.05 Multi-Profile firmware build (CR6609 / ZTE E8820V2 / SIMAX1800T) with PROMAX-STATUS."; then
+          --notes "Automated OpenWrt 23.05 Multi-Profile firmware build (CR6609 / Qihoo 360 T6GS / SIMAX1800T) with PROMAX-STATUS."; then
           echo "✅ تم رفع الفيرموير إلى GitHub Releases بنجاح تحت الوسم: $TAG_NAME"
         else
           echo "⚠️ تعذر إنشاء Release عبر gh، لكن الملفات محفوظة في Artifacts ضمن هذا التشغيل."
