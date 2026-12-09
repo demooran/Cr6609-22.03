@@ -34,9 +34,46 @@ CONFIG_PACKAGE_wpad-mesh-wolfssl=y
 CONFIG_PACKAGE_lldpd=y
 CONFIG_PACKAGE_luci-app-lldpd=y
 EOF
-    make defconfig >/dev/null 2>&1 || true
-    echo "✅ [1] تم توحيد wpad-mesh-wolfssl و lldpd بنجاح."
-    grep -E "CONFIG_PACKAGE_(wpad-mesh-wolfssl|lldpd|luci-app-lldpd)=" .config || true
+    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd في .config."
+fi
+
+# ==========================================
+# 1B. دمج ملفات وباتشات وسكربت Qihoo 360 T6GS فقط
+# ==========================================
+MT7621_DTS_DIR="target/linux/ramips/mt7621/dts"
+
+if [ -n "$GITHUB_WORKSPACE" ] && [ -d "$GITHUB_WORKSPACE/custom-t6gs" ]; then
+    T6GS_SRC="$GITHUB_WORKSPACE/custom-t6gs"
+    echo "▶ [1B-T6GS] دمج ملفات وباتشات وسكربت Qihoo 360 T6GS..."
+
+    [ -f "$T6GS_SRC/mt7621_qihoo_360t6gs.dts" ] && cp -f "$T6GS_SRC/mt7621_qihoo_360t6gs.dts" "$MT7621_DTS_DIR/mt7621_qihoo_360t6gs.dts"
+    [ -f "$T6GS_SRC/mt7621_qihoo_360t6gs-recovery.dts" ] && cp -f "$T6GS_SRC/mt7621_qihoo_360t6gs-recovery.dts" "$MT7621_DTS_DIR/mt7621_qihoo_360t6gs-recovery.dts"
+
+    if [ -d "$T6GS_SRC/patches/hostapd" ]; then
+        mkdir -p "package/network/services/hostapd/patches"
+        cp -f "$T6GS_SRC/patches/hostapd/"*.patch "package/network/services/hostapd/patches/" 2>/dev/null || true
+    fi
+
+    if [ -d "$T6GS_SRC/patches/mac80211" ]; then
+        if [ -d "package/kernel/mac80211/patches/subsys" ]; then
+            cp -f "$T6GS_SRC/patches/mac80211/"*.patch "package/kernel/mac80211/patches/subsys/" 2>/dev/null || true
+        else
+            mkdir -p "package/kernel/mac80211/patches"
+            cp -f "$T6GS_SRC/patches/mac80211/"*.patch "package/kernel/mac80211/patches/" 2>/dev/null || true
+        fi
+    fi
+
+    if [ -f "$T6GS_SRC/scripts/apply-t6gs.sh" ]; then
+        chmod +x "$T6GS_SRC/scripts/apply-t6gs.sh"
+        (
+            export OPENWRT_DIR="$PWD"
+            export T6GS_DIR="$T6GS_SRC"
+            "$T6GS_SRC/scripts/apply-t6gs.sh"
+        )
+    fi
+    echo "✅ [1B-T6GS] اكتمل تطبيق ملفات وسكربت 360 T6GS."
+else
+    echo "⚠️ [1B-T6GS] لم يتم العثور على مجلد custom-t6gs."
 fi
 
 # ==========================================
@@ -171,13 +208,13 @@ if [ -f "$WIFI_FILE" ]; then
 fi
 
 # ==========================================
-# 5. ضبط مستودعات opkg على HTTP لنسخة 22.03.7
+# 5. ضبط مستودعات opkg على HTTP لنسخة 23.05
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 #!/bin/sh
 if [ -f /etc/opkg/distfeeds.conf ]; then
-    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/22.03.7/|g' /etc/opkg/distfeeds.conf
+    sed -i 's|https://|http://|g; s|/releases/22\.03-SNAPSHOT/|/releases/23.05-SNAPSHOT/|g; s|/releases/22\.03\.7/|/releases/23.05.5/|g' /etc/opkg/distfeeds.conf
 fi
 exit 0
 EOF
