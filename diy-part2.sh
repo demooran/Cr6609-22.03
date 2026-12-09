@@ -61,6 +61,7 @@ if [ -n "$GITHUB_WORKSPACE" ] && [ -d "$GITHUB_WORKSPACE/custom-t6gs" ]; then
             mkdir -p "package/kernel/mac80211/patches"
             cp -f "$T6GS_SRC/patches/mac80211/"*.patch "package/kernel/mac80211/patches/" 2>/dev/null || true
         fi
+        rm -rf build_dir/target-*/linux-ramips_mt7621/backports-* staging_dir/target-*/stamp/.mac80211*
     fi
 
     if [ -f "$T6GS_SRC/scripts/apply-t6gs.sh" ]; then
