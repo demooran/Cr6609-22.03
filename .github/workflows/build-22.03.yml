@@ -96,7 +96,8 @@ jobs:
     - name: Apply custom modifications (diy-part2.sh)
       run: |
         cd openwrt
-        chmod +x "$DIY_P2_SH"
+        ls -la "$GITHUB_WORKSPACE"
+        chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
         rm -rf tmp/.packageinfo staging_dir/target-*/root-* build_dir/target-*/root-*
         make defconfig
