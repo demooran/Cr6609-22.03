@@ -79,7 +79,7 @@ if [ -n "$GITHUB_WORKSPACE" ] && [ -d "$GITHUB_WORKSPACE/custom-t6gs" ]; then
         (
             export OPENWRT_DIR="$PWD"
             export T6GS_DIR="$T6GS_SRC"
-            "$T6GS_SRC/scripts/apply-t6gs.sh"
+            "$T6GS_SRC/scripts/apply-t6gs.sh" "$PWD"
         )
     fi
 
