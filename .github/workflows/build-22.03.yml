@@ -68,7 +68,7 @@ jobs:
         path: |
           /workdir/openwrt/dl
           /workdir/ccache
-        key: openwrt-23.05-multi-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh' ) }}
+        key: openwrt-23.05-multi-ramips-mt7621-${{ hashFiles( '.config', 'diy-part1.sh', 'diy-part2.sh', 'custom-t6gs/**' ) }}
         restore-keys: |
           openwrt-23.05-multi-ramips-mt7621-
           openwrt-23.05-cr6609-ramips-mt7621-
