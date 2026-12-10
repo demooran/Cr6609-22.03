@@ -61,6 +61,45 @@ if [ -n "$GITHUB_WORKSPACE" ] && [ -d "$GITHUB_WORKSPACE/custom-t6gs" ]; then
             mkdir -p "package/kernel/mac80211/patches"
             cp -f "$T6GS_SRC/patches/mac80211/"*.patch "package/kernel/mac80211/patches/" 2>/dev/null || true
         fi
+
+        rm -rf build_dir/target-*/linux-ramips_mt7621/backports-* staging_dir/target-*/stamp/.mac80211*
+        make package/kernel/mac80211/prepare -j"$(nproc 2>/dev/null || echo 2)" >/dev/null 2>&1 || true
+
+        MAC80211_PATCH="package/kernel/mac80211/patches/subsys/400-mac80211-defer-ap-side-ft-key-upload.patch"
+        STA_INFO_C=$(find build_dir/target-*/linux-ramips_mt7621/backports-* -path "*/net/mac80211/sta_info.c" 2>/dev/null | head -n 1)
+
+        if [ -f "$MAC80211_PATCH" ] && [ -n "$STA_INFO_C" ] && [ -f "$STA_INFO_C" ]; then
+            ANCHOR_LINE=$(grep -n "ieee80211_recalc_p2p_go_ps_allowed\|clear_bit(WLAN_STA_ASSOC\|set_bit(WLAN_STA_ASSOC" "$STA_INFO_C" | head -n 1 | cut -d: -f2-)
+            if [ -n "$ANCHOR_LINE" ]; then
+                CLEAN_ANCHOR=$(echo "$ANCHOR_LINE" | sed 's/^[[:space:]]*//')
+                python3 - <<PY
+patch_path = "$MAC80211_PATCH"
+anchor = """$CLEAN_ANCHOR"""
+with open(patch_path, "r", encoding="utf-8", errors="ignore") as f:
+    content = f.read()
+
+old_hunk1 = """@@ -2280,6 +2280,8 @@ static int _sta_info_move_state(struct s
+ \t\t\t\tif (!sta->sta.support_p2p_ps)
+ \t\t\t\t\tieee80211_recalc_p2p_go_ps_allowed(sta->sdata);
+ \t\t\t}
++\t\t\t/* Primary retry for AP key uploads deferred until ASSOC. */
++\t\t\tieee80211_upload_deferred_ap_sta_keys(sta);
+ \t\t} else if (sta->sta_state == IEEE80211_STA_AUTHORIZED) {"""
+
+new_hunk1 = f"""@@ -1,10 +1,12 @@ static int _sta_info_move_state(struct s
+ \t\t\t\t{anchor}
++\t\t\t/* Primary retry for AP key uploads deferred until ASSOC. */
++\t\t\tieee80211_upload_deferred_ap_sta_keys(sta);
+ \t\t}} else if (sta->sta_state == IEEE80211_STA_AUTHORIZED) {{"""
+
+if old_hunk1 in content:
+    content = content.replace(old_hunk1, new_hunk1, 1)
+    with open(patch_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print("✔ تم تحديث Hunk #1 في 400-mac80211-defer-ap-side-ft-key-upload.patch بنجاح.")
+PY
+            fi
+        fi
         rm -rf build_dir/target-*/linux-ramips_mt7621/backports-* staging_dir/target-*/stamp/.mac80211*
     fi
 
