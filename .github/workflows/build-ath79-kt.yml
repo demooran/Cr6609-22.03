@@ -82,12 +82,12 @@ jobs:
         cat << 'EOF' > .config
         CONFIG_TARGET_ath79=y
         CONFIG_TARGET_ath79_nand=y
-        CONFIG_TARGET_ath79_nand_DEVICE_dongwon_dw02-412h-64m=y
+        CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_dongwon_dw02-412h-64m=y
         CONFIG_PACKAGE_luci=y
-        CONFIG_PACKAGE_luci-ssl=y
         CONFIG_PACKAGE_luci-theme-argon=y
         CONFIG_PACKAGE_luci-proto-ipv6=n
         CONFIG_PACKAGE_ipv6helper=n
+        # CONFIG_PACKAGE_libustream-mbedtls is not set
         EOF
 
     - name: Apply custom modifications (diy-part2-ath79.sh)
@@ -98,7 +98,7 @@ jobs:
         rm -rf tmp/.packageinfo staging_dir/target-*/root-* build_dir/target-*/root-*
         make defconfig
         echo "======= Verify ath79/nand target device, wpad & theme config ======="
-        grep -E "CONFIG_TARGET_ath79|CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon" .config || true
+        grep -E "CONFIG_TARGET_ath79|CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_libustream-" .config || true
         echo "======= Actual modified config ======="
         ./scripts/diffconfig.sh
 
