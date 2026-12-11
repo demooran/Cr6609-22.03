@@ -9,13 +9,13 @@ echo "▶ بدء تنفيذ diy-part2.sh (Apply custom)"
 echo "=========================================="
 
 # ==========================================
-# 1. توحيد حزمة wpad-mesh-wolfssl و lldpd قبل ضبط الإعدادات
+# 1. توحيد حزمة wpad-mesh-wolfssl و lldpd وخدمات Startup قبل ضبط الإعدادات
 # ==========================================
 ./scripts/feeds update packages luci >/dev/null 2>&1 || true
-./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd >/dev/null 2>&1 || true
+./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd relayd luci-proto-relay luci-app-ledtrig-switch watchcat >/dev/null 2>&1 || true
 
 if [ -f .config ]; then
-    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d' .config
+    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d; /CONFIG_PACKAGE_relayd/d; /CONFIG_PACKAGE_luci-proto-relay/d; /CONFIG_PACKAGE_watchcat/d' .config
     cat << 'EOF' >> .config
 # CONFIG_PACKAGE_wpad-basic is not set
 # CONFIG_PACKAGE_wpad-basic-wolfssl is not set
@@ -28,13 +28,17 @@ if [ -f .config ]; then
 # CONFIG_PACKAGE_wpad-mesh-mbedtls is not set
 # CONFIG_PACKAGE_wpad-openssl is not set
 # CONFIG_PACKAGE_wpad-mesh-openssl is not set
+# CONFIG_PACKAGE_libustream-mbedtls is not set
 CONFIG_PACKAGE_libwolfssl=y
 CONFIG_PACKAGE_libustream-wolfssl=y
 CONFIG_PACKAGE_wpad-mesh-wolfssl=y
 CONFIG_PACKAGE_lldpd=y
 CONFIG_PACKAGE_luci-app-lldpd=y
+CONFIG_PACKAGE_relayd=y
+CONFIG_PACKAGE_luci-proto-relay=y
+CONFIG_PACKAGE_watchcat=y
 EOF
-    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd في .config."
+    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd و relayd و watchcat في .config."
 fi
 
 # ==========================================
@@ -240,20 +244,30 @@ chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 echo "✅ [5] تم إنشاء 96-fix-opkg-http."
 
 # ==========================================
-# 6. تعطيل الخدمات غير المطلوبة في وضع AP
+# 6. ضبط إعدادات قائمة Startup كما في الصورة (بدون Quicksetup)
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
 #!/bin/sh
-for svc in firewall eoip mwan3 odhcpd dnsmasq; do
+
+# الخدمات المعطلة كما في قائمة Startup بالصورة
+for svc in dnsmasq odhcpd cron xl2tpd bootcount eoip firewall mwan3; do
     if [ -x "/etc/init.d/$svc" ]; then
         "/etc/init.d/$svc" disable >/dev/null 2>&1 || true
         "/etc/init.d/$svc" stop >/dev/null 2>&1 || true
     fi
 done
+
+# الخدمات المفعلة كما في قائمة Startup بالصورة (مع استثناء Quicksetup)
+for svc in urngd sysfixtime system boot sysctl rpcd dropbear wpad network uhttpd mactelnet ucitrack relayd lldpd gpio_switch done led watchcat sysntpd wifistory urandom_seed switchdev-poller set-irq-affinity; do
+    if [ -x "/etc/init.d/$svc" ]; then
+        "/etc/init.d/$svc" enable >/dev/null 2>&1 || true
+    fi
+done
+
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
-echo "✅ [6] تم إنشاء 97-disable-router-services."
+echo "✅ [6] تم تحديث 97-disable-router-services لإعدادات قائمة Startup (بدون Quicksetup)."
 
 # ==========================================
 # 7. ضبط الدولة والقدرة (40 dBm) والراديو للواي فاي
