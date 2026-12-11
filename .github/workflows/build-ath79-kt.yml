@@ -79,10 +79,19 @@ jobs:
       run: |
         [ -e files ] && cp -rf files openwrt/files
         cd openwrt
-        cat << 'EOF' > .config
+        echo "=== البحث عن تعريف dw02-412h في nand.mk ==="
+        grep -n -C 3 "dw02-412h" target/linux/ath79/image/nand.mk || true
+
+        DEVICE_ID=$(grep -E '^define Device/dongwon_dw02-412h-64m' target/linux/ath79/image/nand.mk | sed 's/^define Device\///' | tr -d '[:space:]')
+        [ -z "$DEVICE_ID" ] && DEVICE_ID="dongwon_dw02-412h-64m"
+        echo "DEVICE_ID=$DEVICE_ID"
+
+        cat << EOF > .config
         CONFIG_TARGET_ath79=y
         CONFIG_TARGET_ath79_nand=y
-        CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_dongwon_dw02-412h-64m=y
+        CONFIG_TARGET_MULTI_PROFILE=y
+        CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_${DEVICE_ID}=y
+        CONFIG_TARGET_DEVICE_PACKAGES_ath79_nand_DEVICE_${DEVICE_ID}=""
         CONFIG_PACKAGE_luci=y
         CONFIG_PACKAGE_luci-theme-argon=y
         CONFIG_PACKAGE_luci-proto-ipv6=n
@@ -98,7 +107,11 @@ jobs:
         rm -rf tmp/.packageinfo staging_dir/target-*/root-* build_dir/target-*/root-*
         make defconfig
         echo "======= Verify ath79/nand target device, wpad & theme config ======="
-        grep -E "CONFIG_TARGET_ath79|CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_libustream-" .config || true
+        grep -E "CONFIG_TARGET_ath79|CONFIG_TARGET_DEVICE_ath79_nand_DEVICE_.*=y|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_libustream-" .config || true
+        if ! grep -q "dw02-412h-64m=y" .config; then
+          echo "❌ خطأ: لم يتم تفعيل جهاز dongwon_dw02-412h-64m في .config! راجع تعريف nand.mk أعلاه."
+          exit 1
+        fi
         echo "======= Actual modified config ======="
         ./scripts/diffconfig.sh
 
@@ -158,9 +171,7 @@ jobs:
       with:
         name: openwrt-kt-dw02-412h-64m-${{ env.FILE_DATE || 'build' }}
         path: |
-          /workdir/openwrt/bin/targets/ath79/nand/*.bin
-          /workdir/openwrt/bin/targets/ath79/nand/*.img*
-          /workdir/openwrt/bin/targets/ath79/nand/*.tar*
+          /workdir/openwrt/bin/targets/ath79/nand/*dw02-412h*
           /workdir/openwrt/bin/targets/ath79/nand/*profiles*
           /workdir/openwrt/bin/targets/ath79/nand/sha256sums*
         if-no-files-found: warn
