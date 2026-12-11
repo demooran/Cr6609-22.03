@@ -9,13 +9,13 @@ echo "▶ بدء تنفيذ diy-part2-ath79.sh (KT 64M)"
 echo "=========================================="
 
 # ==========================================
-# 1. توحيد حزمة wpad-mesh-wolfssl و lldpd قبل ضبط الإعدادات
+# 1. توحيد حزمة wpad-mesh-wolfssl و lldpd ومنع تعارض libustream-mbedtls
 # ==========================================
 ./scripts/feeds update packages luci >/dev/null 2>&1 || true
 ./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd >/dev/null 2>&1 || true
 
 if [ -f .config ]; then
-    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d' .config
+    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d' .config
     cat << 'EOF' >> .config
 # CONFIG_PACKAGE_wpad-basic is not set
 # CONFIG_PACKAGE_wpad-basic-wolfssl is not set
@@ -28,13 +28,14 @@ if [ -f .config ]; then
 # CONFIG_PACKAGE_wpad-mesh-mbedtls is not set
 # CONFIG_PACKAGE_wpad-openssl is not set
 # CONFIG_PACKAGE_wpad-mesh-openssl is not set
+# CONFIG_PACKAGE_libustream-mbedtls is not set
 CONFIG_PACKAGE_libwolfssl=y
 CONFIG_PACKAGE_libustream-wolfssl=y
 CONFIG_PACKAGE_wpad-mesh-wolfssl=y
 CONFIG_PACKAGE_lldpd=y
 CONFIG_PACKAGE_luci-app-lldpd=y
 EOF
-    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd في .config."
+    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd وتعطيل libustream-mbedtls في .config."
 fi
 
 # ==========================================
