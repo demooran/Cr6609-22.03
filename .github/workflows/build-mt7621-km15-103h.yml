@@ -1,0 +1,212 @@
+name: Build OpenWrt 24.10 Kernel 6.6 (KT KM15-103H - ramips/mt7621)
+
+on:
+  repository_dispatch:
+  workflow_dispatch:
+
+env:
+  REPO_URL: https://github.com/openwrt/openwrt
+  REPO_BRANCH: openwrt-24.10
+  FEEDS_CONF: feeds.conf.default
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2-km15-103h.sh
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo apt update -y
+        sudo apt full-upgrade -y
+        sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib g++-multilib \
+          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+          libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libreadline-dev libssl-dev libtool lrzsz \
+          mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+          qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip \
+          vim wget xmlto xxd zlib1g-dev
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown $USER:$GROUPS /workdir
+
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone --depth 1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+        ln -sf /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+
+    - name: Cache dl and ccache
+      uses: actions/cache@v4
+      with:
+        path: |
+          /workdir/openwrt/dl
+          /workdir/ccache
+        key: openwrt-24.10-k66-km15-103h-${{ hashFiles( 'diy-part1.sh', 'diy-part2-km15-103h.sh' ) }}
+        restore-keys: |
+          openwrt-24.10-k66-km15-103h-
+          openwrt-24.10-k66-
+          openwrt-24.10-
+
+    - name: Load custom feeds
+      run: |
+        [ -e "$FEEDS_CONF" ] && cp -f "$FEEDS_CONF" openwrt/feeds.conf.default
+        if [ -f "$DIY_P1_SH" ]; then
+          chmod +x "$DIY_P1_SH"
+          cd openwrt
+          "$GITHUB_WORKSPACE/$DIY_P1_SH"
+        fi
+
+    - name: Update feeds
+      run: cd openwrt && ./scripts/feeds update -a
+
+    - name: Install feeds
+      run: cd openwrt && ./scripts/feeds install -a
+
+    - name: Configure ramips/mt7621 & KT KM15-103H
+      run: |
+        [ -e files ] && cp -rf files openwrt/files
+        cd openwrt
+        cat << 'EOF' > .config
+        CONFIG_TARGET_ramips=y
+        CONFIG_TARGET_ramips_mt7621=y
+        CONFIG_TARGET_MULTI_PROFILE=y
+        CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h=y
+        CONFIG_TARGET_DEVICE_PACKAGES_ramips_mt7621_DEVICE_kt_km15-103h=""
+        CONFIG_PACKAGE_luci=y
+        CONFIG_PACKAGE_luci-theme-argon=y
+        CONFIG_LUCI_LANG_en=y
+        CONFIG_LUCI_LANG_ar=y
+        CONFIG_PACKAGE_luci-i18n-base-ar=y
+        CONFIG_PACKAGE_luci-proto-ipv6=n
+        CONFIG_PACKAGE_ipv6helper=n
+        # CONFIG_PACKAGE_libustream-mbedtls is not set
+        EOF
+
+    - name: Apply custom modifications (diy-part2-km15-103h.sh)
+      run: |
+        cd openwrt
+        chmod +x "$GITHUB_WORKSPACE/$DIY_P2_SH"
+        "$GITHUB_WORKSPACE/$DIY_P2_SH"
+        rm -rf tmp/.packageinfo staging_dir/target-*/root-* build_dir/target-*/root-*
+        make defconfig
+        echo "======= Verify Kernel 6.6 & KT KM15-103H target config ======="
+        grep -E "LINUX_6_6|CONFIG_TARGET_ramips_mt7621=y|CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_.*=y|CONFIG_PACKAGE_wpad|CONFIG_PACKAGE_luci-theme-argon|CONFIG_PACKAGE_libustream-" .config || true
+        if ! grep -q "CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h=y" .config; then
+          echo "❌ خطأ: لم يتم تفعيل جهاز kt_km15-103h في .config!"
+          exit 1
+        fi
+        echo "======= Actual modified config ======="
+        ./scripts/diffconfig.sh
+
+    - name: Download package
+      id: package
+      run: |
+        cd openwrt
+        make download -j8
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile the firmware
+      id: compile
+      env:
+        CCACHE_DIR: /workdir/ccache
+        USE_CCACHE: "1"
+      run: |
+        cd openwrt
+        mkdir -p "$CCACHE_DIR"
+        echo "Starting compilation with $(nproc) threads"
+
+        if ! make -j$(nproc) USE_CCACHE=1; then
+          echo "======= Retrying with V=s (-j1) to print exact error ======="
+          make -j1 V=s USE_CCACHE=1 || exit 1
+        fi
+
+        echo "status=success" >> "$GITHUB_OUTPUT"
+        echo "FILE_DATE=_$(date +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
+
+    - name: Organize files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true'
+      run: |
+        echo "=== البحث عن ملفات الفيرموير في /workdir/openwrt/bin ==="
+        find /workdir/openwrt/bin -maxdepth 5 -type f \( \
+          -iname "*km15-103h*" -o \
+          -iname "*profiles*" -o \
+          -iname "sha256sums*" \
+        \) ! -path "*/packages/*" | tee /tmp/found_fw.txt || true
+
+        TARGET_DIR=$(find /workdir/openwrt/bin/targets -maxdepth 2 -mindepth 2 -type d 2>/dev/null | head -n 1)
+        [ -z "$TARGET_DIR" ] && TARGET_DIR="/workdir/openwrt/bin"
+
+        echo "TARGET_DIR=$TARGET_DIR"
+        echo "FIRMWARE=$TARGET_DIR" >> "$GITHUB_ENV"
+        echo "status=success" >> "$GITHUB_OUTPUT"
+
+    - name: Upload artifact backup
+      if: steps.organize.outputs.status == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: openwrt-24.10-k66-kt-km15-103h-${{ env.FILE_DATE || 'build' }}
+        path: |
+          /workdir/openwrt/bin/targets/ramips/mt7621/*km15-103h*
+          /workdir/openwrt/bin/targets/ramips/mt7621/*profiles*
+          /workdir/openwrt/bin/targets/ramips/mt7621/sha256sums*
+        if-no-files-found: warn
+
+    - name: Upload firmware to Releases
+      id: release_upload
+      if: steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p "$GITHUB_WORKSPACE/release_assets"
+
+        if [ -s /tmp/found_fw.txt ]; then
+          while IFS= read -r f; do
+            [ -f "$f" ] && cp -fv "$f" "$GITHUB_WORKSPACE/release_assets/" || true
+          done < /tmp/found_fw.txt
+        fi
+
+        echo "=== الملفات المجمعة في release_assets ==="
+        ls -la "$GITHUB_WORKSPACE/release_assets" || true
+
+        if [ -z "$(ls -A "$GITHUB_WORKSPACE/release_assets" 2>/dev/null)" ]; then
+          echo "⚠️ لم يتم العثور على ملفات سوفتوير لرفعها إلى Releases."
+          exit 0
+        fi
+
+        TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
+        TAG_NAME="promax-km15-103h-k66-${TIMESTAMP}"
+        RELEASE_TITLE="OpenWrt 24.10 (Kernel 6.6) PROMAX KT KM15-103H (${TIMESTAMP})"
+
+        if gh release create "$TAG_NAME" "$GITHUB_WORKSPACE/release_assets"/* \
+          --title "$RELEASE_TITLE" \
+          --notes "Automated OpenWrt 24.10 (Kernel 6.6) PROMAX firmware build for KT KM15-103H [ramips/mt7621]."; then
+          echo "✅ تم رفع الفيرموير إلى GitHub Releases بنجاح تحت الوسم: $TAG_NAME"
+        else
+          echo "⚠️ تعذر إنشاء Release عبر gh، لكن الملفات محفوظة في Artifacts ضمن هذا التشغيل."
+          exit 0
+        fi
+
+    - name: Delete workflow runs
+      uses: GitRML/delete-workflow-runs@main
+      with:
+        retain_days: 1
+        keep_minimum_runs: 3
