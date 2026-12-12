@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
 # File name: diy-part2-km15-103h.sh
-# Description: OpenWrt 24.10 (Kernel 6.6) DIY script part 2 for KT KM15-103H (ramips/mt7621)
+# Description: OpenWrt 24.10 (Kernel 6.6) DIY script part 2 for KT KM15-103H (ramips/mt7621) - vlanwizard without Quicksetup
 #
 
 echo "=========================================="
-echo "▶ بدء تنفيذ diy-part2-km15-103h.sh (Kernel 6.6)"
+echo "▶ بدء تنفيذ diy-part2-km15-103h.sh (Kernel 6.6 - vlanwizard)"
 echo "=========================================="
 
 # ==========================================
-# 1. دمج باتش دعم جهاز KT KM15-103H (Commit d3f09ac)
+# 1A. دمج باتش دعم جهاز KT KM15-103H (Commit d3f09ac)
 # ==========================================
 echo "▶ [1A-KM15] تحميل وتطبيق باتش دعم KT KM15-103H..."
 KM15_PATCH="/tmp/kt-km15-103h.patch"
@@ -23,7 +23,7 @@ if curl -fsSL "https://github.com/bok000111/openwrt/commit/d3f09ac.patch" -o "$K
     else
         echo "⚠️ [1A-KM15] محاولة الدمج المرن عبر patch -F3..."
         patch -p1 -F3 < "$KM15_PATCH" || {
-            echo "❌ [1A-KM15] فشل تطبيق الباتش د3f09ac على الشجرة."
+            echo "❌ [1A-KM15] فشل تطبيق الباتش d3f09ac على الشجرة."
             exit 1
         }
         echo "✅ [1A-KM15] تم تطبيق الباتش بنجاح عبر -F3."
@@ -34,13 +34,13 @@ else
 fi
 
 # ==========================================
-# 1B. توحيد الحزم ومنع تعارض libustream-mbedtls
+# 1B. توحيد حزمة wpad-mesh-wolfssl و lldpd وخدمات Startup قبل ضبط الإعدادات
 # ==========================================
 ./scripts/feeds update packages luci >/dev/null 2>&1 || true
-./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd relayd luci-proto-relay luci-app-ledtrig-switch watchcat luci-app-watchcat >/dev/null 2>&1 || true
+./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd relayd luci-proto-relay luci-app-ledtrig-switch watchcat >/dev/null 2>&1 || true
 
 if [ -f .config ]; then
-    sed -i '/CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h/d; /# CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h/d; /CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d; /CONFIG_PACKAGE_relayd/d; /CONFIG_PACKAGE_luci-proto-relay/d; /CONFIG_PACKAGE_watchcat/d; /CONFIG_PACKAGE_luci-app-watchcat/d' .config
+    sed -i '/CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h/d; /# CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h/d; /CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d; /CONFIG_PACKAGE_relayd/d; /CONFIG_PACKAGE_luci-proto-relay/d; /CONFIG_PACKAGE_watchcat/d' .config
     cat << 'EOF' >> .config
 CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_kt_km15-103h=y
 # CONFIG_PACKAGE_wpad-basic is not set
@@ -63,20 +63,12 @@ CONFIG_PACKAGE_luci-app-lldpd=y
 CONFIG_PACKAGE_relayd=y
 CONFIG_PACKAGE_luci-proto-relay=y
 CONFIG_PACKAGE_watchcat=y
-CONFIG_PACKAGE_luci-app-watchcat=y
-CONFIG_PACKAGE_luci-app-ledtrig-switch=y
-CONFIG_PACKAGE_ip-full=y
-CONFIG_PACKAGE_kmod-8021q=y
-CONFIG_PACKAGE_kmod-br-netfilter=y
-CONFIG_PACKAGE_ethtool=y
-CONFIG_PACKAGE_kmod-nf-flow=y
-CONFIG_PACKAGE_kmod-nft-offload=y
 EOF
     echo "✅ [1B] تم ضبط جهاز kt_km15-103h والحزم في .config."
 fi
 
 # ==========================================
-# 2. رفع سقف القدرة إلى 40 dBm في wireless-regdb و mt76 (MT7915D)
+# 2. رفع سقف القدرة إلى 40 dBm في wireless-regdb و mt76
 # ==========================================
 REGDB_DIR="package/firmware/wireless-regdb"
 if [ -d "$REGDB_DIR" ]; then
@@ -109,13 +101,25 @@ if re.search(pattern, text, flags=re.S):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     print("✔ تم تحديث قسم دولة PA في db.txt إلى 40 dBm.")
+else:
+    print("⚠ لم يتم العثور على قسم country PA: في db.txt.")
 PY
         (cd "$REGDB_SRC" && diff -u db.txt.orig db.txt \
             | sed 's|--- db.txt.orig|--- a/db.txt|; s|+++ db.txt|+++ b/db.txt|') \
             > "$REGDB_DIR/patches/999-pa-40dbm.patch" || true
         rm -f "$REGDB_SRC/db.txt.orig"
-        [ -s "$REGDB_DIR/patches/999-pa-40dbm.patch" ] && echo "✅ [2A] تم توليد 999-pa-40dbm.patch بنجاح."
+
+        if [ -s "$REGDB_DIR/patches/999-pa-40dbm.patch" ]; then
+            echo "✅ [2A] تم توليد 999-pa-40dbm.patch بنجاح:"
+            cat "$REGDB_DIR/patches/999-pa-40dbm.patch"
+        else
+            echo "⚠️ [2A] تعذر توليد 999-pa-40dbm.patch."
+        fi
+    else
+        echo "⚠️ [2A] لم يتم العثور على مصدر wireless-regdb أو db.txt."
     fi
+else
+    echo "⚠️ [2A] المجلد $REGDB_DIR غير موجود."
 fi
 
 MT76_DIR="package/kernel/mt76"
@@ -155,13 +159,25 @@ if inserted:
     with open(path, "w", encoding="utf-8") as f:
         f.writelines(new_lines)
     print("✔ تم إضافة target_power = max(target_power, 80); في mt7915/init.c.")
+else:
+    print("⚠ لم يتم العثور على موضع الإدراج في mt7915/init.c.")
 PY
         (cd "$MT76_SRC" && diff -u mt7915/init.c.orig mt7915/init.c \
             | sed 's|--- mt7915/init.c.orig|--- a/mt7915/init.c|; s|+++ mt7915/init.c|+++ b/mt7915/init.c|') \
             > "$MT76_PATCH_DIR/999-mt76-txpower.patch" || true
         rm -f "$MT76_SRC/mt7915/init.c.orig"
-        [ -s "$MT76_PATCH_DIR/999-mt76-txpower.patch" ] && echo "✅ [2B] تم توليد 999-mt76-txpower.patch بنجاح."
+
+        if [ -s "$MT76_PATCH_DIR/999-mt76-txpower.patch" ]; then
+            echo "✅ [2B] تم توليد 999-mt76-txpower.patch بنجاح:"
+            cat "$MT76_PATCH_DIR/999-mt76-txpower.patch"
+        else
+            echo "⚠️ [2B] تعذر توليد 999-mt76-txpower.patch."
+        fi
+    else
+        echo "⚠️ [2B] لم يتم العثور على مصدر mt76 أو mt7915/init.c."
     fi
+else
+    echo "⚠️ [2B] المجلد $MT76_DIR غير موجود."
 fi
 
 # ==========================================
@@ -170,6 +186,7 @@ fi
 if [ -f package/base-files/files/bin/config_generate ]; then
     sed -i 's/OpenWrt/PROMAX/g; s/ImmortalWrt/PROMAX/g' package/base-files/files/bin/config_generate
     echo "✅ [3] تم تعيين Hostname إلى PROMAX في config_generate."
+    grep -n "hostname" package/base-files/files/bin/config_generate | head -n 5 || true
 fi
 
 # ==========================================
@@ -182,7 +199,7 @@ if [ -f "$WIFI_FILE" ]; then
 fi
 
 # ==========================================
-# 5. ضبط مستودعات opkg على HTTP
+# 5. ضبط مستودعات opkg على HTTP لنسخة 24.10
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/96-fix-opkg-http
@@ -196,7 +213,7 @@ chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 echo "✅ [5] تم إنشاء 96-fix-opkg-http."
 
 # ==========================================
-# 6. ضبط إعدادات قائمة Startup (بدون Quicksetup)
+# 6. ضبط إعدادات قائمة Startup كما في الصورة (بدون Quicksetup)
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
 #!/bin/sh
@@ -217,10 +234,10 @@ done
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
-echo "✅ [6] تم إنشاء 97-disable-router-services."
+echo "✅ [6] تم تحديث 97-disable-router-services لإعدادات قائمة Startup (بدون Quicksetup)."
 
 # ==========================================
-# 7. ضبط الدولة والقدرة (40 dBm) والراديو للواي فاي (HE80)
+# 7. ضبط الدولة والقدرة (40 dBm) والراديو للواي فاي
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
 #!/bin/sh
@@ -238,7 +255,7 @@ uci commit wireless
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/98-fix-wifi-country-power
-echo "✅ [7] تم إنشاء 98-fix-wifi-country-power."
+echo "✅ [7] تم إنشاء 98-fix-wifi-country-power بقيمة txpower='40' و country='PA'."
 
 # ==========================================
 # 8. إعداد وضع Access Point والجسر br-lan بأمان مع الميكروتك و VLANs
@@ -290,7 +307,7 @@ chmod +x package/base-files/files/etc/uci-defaults/99-set-ap-mode
 echo "✅ [8] تم إنشاء 99-set-ap-mode."
 
 # ==========================================
-# 9. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software
+# 9. إزالة تبويبات وصفحات SSH و SSH-Keys و HTTP(S) Access و Argon Config و Software و Quicksetup
 # ==========================================
 MENU_SYS_JSON="feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json"
 if [ -f "$MENU_SYS_JSON" ]; then
@@ -307,20 +324,22 @@ if [ -f "$MENU_SYS_JSON" ]; then
     }
     { print }
     ' "$MENU_SYS_JSON" > "$MENU_SYS_JSON.tmp" && mv "$MENU_SYS_JSON.tmp" "$MENU_SYS_JSON"
+
     sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_SYS_JSON" 2>/dev/null || true
     echo "✅ [9A] تم حذف تبويبات SSH و SSH-Keys و HTTP(S) Access من قائمة LuCI."
 fi
 
 for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*.json" 2>/dev/null); do
     case "$(basename "$MENU_FILE")" in
-        *argon*config*.json|*opkg*.json|*packages*.json)
+        *argon*config*.json|*opkg*.json|*packages*.json|*quicksetup*.json)
             rm -f "$MENU_FILE"
+            echo "✅ [9B] تم حذف ملف قائمة: $MENU_FILE"
             continue
             ;;
     esac
-    if grep -qE '"admin/system/opkg"|"admin/system/packages"|"admin/system/argon"|"admin/system/argon-config"' "$MENU_FILE"; then
+    if grep -qE '"admin/system/opkg"|"admin/system/packages"|"admin/system/argon"|"admin/system/argon-config"|"admin/quicksetup"|"admin/system/quicksetup"' "$MENU_FILE"; then
         awk '
-        /"admin\/system\/opkg":/ || /"admin\/system\/packages":/ || /"admin\/system\/argon":/ || /"admin\/system\/argon-config":/ { skip=1; braces=0 }
+        /"admin\/system\/opkg":/ || /"admin\/system\/packages":/ || /"admin\/system\/argon":/ || /"admin\/system\/argon-config":/ || /"admin\/quicksetup":/ || /"admin\/system\/quicksetup":/ { skip=1; braces=0 }
         skip {
             for (i=1; i<=length($0); i++) {
                 c = substr($0, i, 1)
@@ -332,7 +351,9 @@ for MENU_FILE in $(find feeds/luci package -path "*/root/usr/share/luci/menu.d/*
         }
         { print }
         ' "$MENU_FILE" > "$MENU_FILE.tmp" && mv "$MENU_FILE.tmp" "$MENU_FILE"
+
         sed -i ':a;N;$!ba;s/,\s*\n\s*}/\n}/g' "$MENU_FILE" 2>/dev/null || true
+        echo "✅ [9B] تم إخفاء العناصر المستهدفة من: $MENU_FILE"
     fi
 done
 
@@ -444,11 +465,11 @@ return baseclass.extend({
 	}
 });
 EOF
-    echo "✅ [10] تم تخصيص 10_system.js."
+    echo "✅ [10] تم تخصيص 10_system.js بالوسم PROMAX-wifi-772020344."
 fi
 
 # ==========================================
-# 11. تبسيط صفحة Backup / Flash Firmware
+# 11. تبسيط صفحة Backup / Flash Firmware وإبقاء Restore و Flash image فقط
 # ==========================================
 FLASH_JS=$(find feeds/luci -path "*/view/system/flash.js" 2>/dev/null | head -n 1)
 if [ -n "$FLASH_JS" ] && [ -f "$FLASH_JS" ]; then
@@ -663,7 +684,7 @@ EOF
 fi
 
 # ==========================================
-# 12. دمج إضافة vlanwizard_full_backup.tar.gz وضبط الصلاحيات
+# 12. دمج vlanwizard فقط (بدون Quicksetup) وضبط الصلاحيات
 # ==========================================
 mkdir -p package/base-files/files
 VW_ARCHIVE=""
@@ -675,35 +696,35 @@ fi
 
 if [ -n "$VW_ARCHIVE" ]; then
     tar -xzf "$VW_ARCHIVE" -C package/base-files/files/
-    rm -f package/base-files/files/www/luci-static/argon/img/argon.svg
-    chmod +x package/base-files/files/etc/init.d/wizard 2>/dev/null || true
-    chmod +x package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
+    rm -f package/base-files/files/www/luci-static/argon/img/argon.svg \
+          package/base-files/files/usr/sbin/quicksetup-apply \
+          package/base-files/files/etc/uci-defaults/94-enable-quicksetup \
+          package/base-files/files/etc/init.d/wizard \
+          package/base-files/files/etc/config/wizard 2>/dev/null || true
+
+    find package/base-files/files -iname "*quicksetup*" -delete 2>/dev/null || true
+
     chmod +x package/base-files/files/usr/sbin/vlanwizard* 2>/dev/null || true
-    sed -i 's/\r//g' package/base-files/files/etc/config/wizard 2>/dev/null || true
-    sed -i 's/\r//g' package/base-files/files/usr/sbin/quicksetup-apply 2>/dev/null || true
 
     if [ -d package/base-files/files/www/luci-static/resources/view/vlanwizard ]; then
         chmod -R 0755 package/base-files/files/www/luci-static/resources/view/vlanwizard 2>/dev/null || true
         find package/base-files/files/www/luci-static/resources/view/vlanwizard -type f -exec chmod 0644 {} + 2>/dev/null || true
     fi
 
-    cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-enable-quicksetup
+    cat << 'EOF' > package/base-files/files/etc/uci-defaults/94-enable-vlanwizard
 #!/bin/sh
 if [ -d /www/luci-static/resources/view/vlanwizard ]; then
     chmod -R 0755 /www/luci-static/resources/view/vlanwizard 2>/dev/null || true
     find /www/luci-static/resources/view/vlanwizard -type f -exec chmod 0644 {} + 2>/dev/null || true
 fi
-if [ -x /etc/init.d/wizard ]; then
-    /etc/init.d/wizard enable 2>/dev/null || true
-    /etc/init.d/wizard start 2>/dev/null || true
-fi
-[ -f /usr/sbin/quicksetup-apply ] && chmod +x /usr/sbin/quicksetup-apply 2>/dev/null || true
+chmod +x /usr/sbin/vlanwizard* 2>/dev/null || true
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
 /etc/init.d/uhttpd restart >/dev/null 2>&1 || true
 exit 0
 EOF
-    chmod +x package/base-files/files/etc/uci-defaults/94-enable-quicksetup
-    echo "✅ [12] تم دمج vlanwizard_full_backup.tar.gz وضبط الصلاحيات بنجاح."
+    chmod +x package/base-files/files/etc/uci-defaults/94-enable-vlanwizard
+    echo "✅ [12] تم دمج vlanwizard فقط (بدون Quicksetup) وضبط الصلاحيات بنجاح."
+    ls -la package/base-files/files/www/luci-static/resources/view/vlanwizard 2>/dev/null || true
 else
     echo "⚠️ [12] لم يتم العثور على vlanwizard_full_backup.tar.gz"
 fi
@@ -717,7 +738,8 @@ net.ipv6.conf.all.disable_ipv6=1
 net.ipv6.conf.default.disable_ipv6=1
 net.ipv6.conf.lo.disable_ipv6=1
 EOF
-echo "✅ [13] تم إضافة قواعد تعطيل IPv6 إلى sysctl.conf."
+echo "✅ [13] تم إضافة قواعد تعطيل IPv6 إلى sysctl.conf:"
+tail -n 3 package/base-files/files/etc/sysctl.conf || true
 
 # ==========================================
 # 14. دمج حزمة luci-mod-dashboard_promax.ipk (PROMAX-STATUS)
@@ -736,8 +758,10 @@ if [ -n "$IPK_FILE" ] && [ -f "$IPK_FILE" ]; then
 
     if [ -f "$TMP_IPK_DIR/data.tar.gz" ]; then
         tar -xzf "$TMP_IPK_DIR/data.tar.gz" -C package/base-files/files/
+        echo "✔ تم فك data.tar.gz داخل package/base-files/files/"
     elif [ -f "$TMP_IPK_DIR/data.tar.xz" ]; then
         tar -xJf "$TMP_IPK_DIR/data.tar.xz" -C package/base-files/files/
+        echo "✔ تم فك data.tar.xz داخل package/base-files/files/"
     fi
 
     if [ -d package/base-files/files/www ]; then
