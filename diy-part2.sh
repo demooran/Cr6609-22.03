@@ -12,10 +12,12 @@ echo "=========================================="
 # 1. توحيد حزمة wpad-mesh-wolfssl و lldpd وخدمات Startup قبل ضبط الإعدادات
 # ==========================================
 ./scripts/feeds update packages luci >/dev/null 2>&1 || true
-./scripts/feeds install wpad-mesh-wolfssl lldpd luci-app-lldpd relayd luci-proto-relay luci-app-ledtrig-switch watchcat >/dev/null 2>&1 || true
+for pkg in wpad-mesh-wolfssl lldpd luci-app-lldpd relayd luci-proto-relay luci-app-ledtrig-switch watchcat xl2tpd mactelnet; do
+    ./scripts/feeds install "$pkg" >/dev/null 2>&1 || true
+done
 
 if [ -f .config ]; then
-    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d; /CONFIG_PACKAGE_relayd/d; /CONFIG_PACKAGE_luci-proto-relay/d; /CONFIG_PACKAGE_watchcat/d' .config
+    sed -i '/CONFIG_PACKAGE_wpad/d; /# CONFIG_PACKAGE_wpad/d; /CONFIG_PACKAGE_lldpd/d; /CONFIG_PACKAGE_luci-app-lldpd/d; /CONFIG_PACKAGE_libwolfssl/d; /CONFIG_PACKAGE_libustream-wolfssl/d; /CONFIG_PACKAGE_libustream-mbedtls/d; /# CONFIG_PACKAGE_libustream-mbedtls/d; /CONFIG_PACKAGE_relayd/d; /CONFIG_PACKAGE_luci-proto-relay/d; /CONFIG_PACKAGE_watchcat/d; /CONFIG_PACKAGE_xl2tpd/d; /CONFIG_PACKAGE_mactelnet/d' .config
     cat << 'EOF' >> .config
 # CONFIG_PACKAGE_wpad-basic is not set
 # CONFIG_PACKAGE_wpad-basic-wolfssl is not set
@@ -37,8 +39,10 @@ CONFIG_PACKAGE_luci-app-lldpd=y
 CONFIG_PACKAGE_relayd=y
 CONFIG_PACKAGE_luci-proto-relay=y
 CONFIG_PACKAGE_watchcat=y
+CONFIG_PACKAGE_xl2tpd=y
+CONFIG_PACKAGE_mactelnet=y
 EOF
-    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd و relayd و watchcat في .config."
+    echo "✅ [1] تم ضبط حزم wpad-mesh-wolfssl و lldpd و relayd و watchcat و xl2tpd و mactelnet في .config."
 fi
 
 # ==========================================
@@ -229,7 +233,7 @@ if [ -f "$WIFI_FILE" ]; then
     echo "✅ [4] تم ضبط mac80211.sh على تفعيل الراديو افتراضياً."
 fi
 
-# ==========================================
+# =========================================
 # 5. ضبط مستودعات opkg على HTTP لنسخة 23.05
 # ==========================================
 mkdir -p package/base-files/files/etc/uci-defaults
@@ -244,21 +248,28 @@ chmod +x package/base-files/files/etc/uci-defaults/96-fix-opkg-http
 echo "✅ [5] تم إنشاء 96-fix-opkg-http."
 
 # ==========================================
-# 6. ضبط إعدادات قائمة Startup كما في الصورة (بدون Quicksetup)
+# 6. ضبط إعدادات قائمة Startup مطابقة لروابي حضرموت 10 (بدون Quicksetup ومع تعطيل log)
 # ==========================================
 cat << 'EOF' > package/base-files/files/etc/uci-defaults/97-disable-router-services
 #!/bin/sh
 
-# الخدمات المعطلة كما في قائمة Startup بالصورة
-for svc in dnsmasq odhcpd cron xl2tpd bootcount eoip firewall mwan3; do
+# الخدمات المعطلة كما في روابي حضرموت 10 (بما فيها log)
+for svc in log firewall dnsmasq odhcpd cron xl2tpd bootcount eoip mwan3; do
     if [ -x "/etc/init.d/$svc" ]; then
         "/etc/init.d/$svc" disable >/dev/null 2>&1 || true
         "/etc/init.d/$svc" stop >/dev/null 2>&1 || true
     fi
 done
 
-# الخدمات المفعلة كما في قائمة Startup بالصورة (مع استثناء Quicksetup)
-for svc in urngd sysfixtime system boot sysctl rpcd dropbear wpad network uhttpd mactelnet ucitrack relayd lldpd gpio_switch done led watchcat sysntpd wifistory urandom_seed switchdev-poller set-irq-affinity; do
+# إزالة Quicksetup إن وجد عن طريق الخطأ
+if [ -x "/etc/init.d/Quicksetup" ]; then
+    "/etc/init.d/Quicksetup" disable >/dev/null 2>&1 || true
+    "/etc/init.d/Quicksetup" stop >/dev/null 2>&1 || true
+    rm -f "/etc/init.d/Quicksetup"
+fi
+
+# الخدمات المفعلة كما في روابي حضرموت 10 (مع الإبقاء على wizard لنسخة PROMAX)
+for svc in urngd sysfixtime system boot sysctl rpcd dropbear wpad network uhttpd mactelnet ucitrack relayd lldpd gpio_switch done led watchcat sysntpd urandom_seed wizard wifihistory switchdev-poller set-irq-affinity; do
     if [ -x "/etc/init.d/$svc" ]; then
         "/etc/init.d/$svc" enable >/dev/null 2>&1 || true
     fi
@@ -267,7 +278,7 @@ done
 exit 0
 EOF
 chmod +x package/base-files/files/etc/uci-defaults/97-disable-router-services
-echo "✅ [6] تم تحديث 97-disable-router-services لإعدادات قائمة Startup (بدون Quicksetup)."
+echo "✅ [6] تم تحديث 97-disable-router-services لإعدادات قائمة Startup (بدون Quicksetup ومع تعطيل log)."
 
 # ==========================================
 # 7. ضبط الدولة والقدرة (40 dBm) والراديو للواي فاي
@@ -278,7 +289,7 @@ idx=0
 while uci -q get wireless.@wifi-device[$idx] >/dev/null 2>&1; do
     uci set wireless.@wifi-device[$idx].disabled='0'
     uci set wireless.@wifi-device[$idx].country='PA'
-    uci set wireless.@wifi-device[$idx].txpower='40'
+    uci set wireless.@wifi-device[$idx].txpower='30'
     idx=$((idx + 1))
 done
 if uci -q get wireless.radio1 >/dev/null 2>&1; then
